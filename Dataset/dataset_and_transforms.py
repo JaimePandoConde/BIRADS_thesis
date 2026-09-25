@@ -1,4 +1,4 @@
-"""dataset_and_transforms_classes"""
+"""Dataset and transforms classes"""
 import os
 import random
 from collections.abc import Callable
@@ -87,7 +87,7 @@ class Data(Dataset):
             directory.
             label_map (dict[int, int] | None, optional): dictionary with \
             relabeling for sequential classes. Defaults to None, so labels \
-            are remapped to {1: 0, 3: 1, 4: 2, 5: 3}.
+            are remapped to {-1: 0, 1: 1, 3: 2, 4: 3, 5: 4}.
             read_function (Callable[..., object], optional): image reading \
             function. Defaults to decode_image.
             read_mode (str, optional): reading format. Defaults to "RGB".
@@ -103,8 +103,8 @@ class Data(Dataset):
         self.df = img_df
         self.img_dirs = imgs_dirs
         self.read_function = partial(read_function, mode=read_mode)
-        self.label_map = {1: 0, 3: 1, 4: 2, 5: 3} if label_map is None else \
-            label_map
+        self.label_map = {-1: 0, 1: 1, 3: 2, 4: 3, 5: 4} if label_map is None \
+            else label_map
         self.return_idx = return_idx
         transforms_lst:list[v2.Transform] = [v2.ToDtype(dtype=torch.float32, 
                                                         scale=True)]
@@ -114,10 +114,13 @@ class Data(Dataset):
                           interpolation=v2.InterpolationMode.BICUBIC)
             )
         if transforms:
+            degrees = 15.0
+            # assert to convince pylance
+            assert degrees is float
             transforms_lst += [
                 v2.RandomHorizontalFlip(),
                 v2.RandomVerticalFlip(),
-                v2.RandomApply(transforms = [v2.RandomRotation(degrees = 15)],
+                v2.RandomApply(transforms = [v2.RandomRotation(degrees = degrees)],
                                p=0.5),
                 GammaCorrection(p=0.5, gamma_var=0.5),
                 v2.RandomApply(transforms = [v2.ColorJitter(brightness=0.05,
@@ -187,7 +190,7 @@ class PatchesData(Data):
             directory.
             label_map (dict[int, int] | None, optional): dictionary with \
             relabeling for sequential classes. Defaults to None, so labels are \
-            remapped to {1: 0, 3: 1, 4: 2, 5: 3}.
+            remapped to {-1: 0, 1: 1, 3: 2, 4: 3, 5: 4}.
             viewing (bool): whether using dataset to reconstruct and view full \
             size image from patches. Defaults to False.
             patch_size (int): patch image size. Defaults to 448.
