@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from tqdm import tqdm
+
 from Dataset.dataset_and_transforms import *
 
 
@@ -11,7 +13,7 @@ class ImageViewer:
         self,
         df: pd.DataFrame,
         img_dir: dict[str, str],
-        predictions_outputs: torch.Tensor,
+        predictions_outputs: list[tuple[torch.Tensor, int]],
         patch_size: int = 448,
         patch_step: int = 112,
     ) -> None:
@@ -21,8 +23,8 @@ class ImageViewer:
             df (pd.DataFrame): DataFrame describing the images and their \
                 patches.
             img_dir (dict[str, str]): Mapping of dataset names to directories.
-            predictions_outputs (torch.Tensor): Model outputs and true labels \
-                for each image.
+            predictions_outputs (list[tuple[torch.Tensor, int]]): Model outputs\
+                and true labels for each image.
             patch_size (int, optional): Height and width of each square patch.
                 Defaults to 448.
             patch_step (int, optional): Distance between consecutive patch \
@@ -37,8 +39,12 @@ class ImageViewer:
         self.patch_size = patch_size
         self.patch_step = patch_step
 
-    def image_reconstuct(self, patches: torch.Tensor, ori_hight: int, 
-                         ori_width: int) -> torch.Tensor:
+    def image_reconstuct(
+        self,
+        patches: torch.Tensor,
+        ori_hight: int,
+        ori_width: int,
+    ) -> torch.Tensor:
         """Image reconstruction from patches.
 
         Args:
@@ -71,14 +77,37 @@ class ImageViewer:
             stride=stride,
         )  
         img = overlapped / overlap_counter
-        # Changing patches with findings to uniform red, blue or purple
-        green_img = img[None, 1].expand(3, -1, -1)
+        return img
+
+    def colored_img_reconstruct(
+        self,
+        patches: torch.Tensor,
+        ori_hight: int,
+        ori_width: int,
+        uncolored_img: torch.Tensor,
+        ) -> torch.Tensor:
+        """Colored image reconstruction from patches.
+
+        Args:
+            patches (torch.Tensor): Tensor of shape (n_patches, channels, \
+                patch_height, patch_width) containing the image patches.
+            ori_hight (int): Original height of the image.
+            ori_width (int): Original width of the image.
+            uncolored_img (torch.Tensor): Full size original image
+
+        Returns:
+            torch.Tensor: Reconstructed colored image tensor.
+        """
+        img = self.image_reconstuct(patches, ori_hight, ori_width)
+        # Changing patches with findings to uniform red, green or blue
+        ori_img = uncolored_img
         mask = img <= 1
-        img = torch.where(mask, img, green_img + 0.05)
+        img = torch.where(mask, img, ori_img + 0.05)
         img = img.clamp_(0.0, 1.0)
         return img
 
-    def mark_patches(self, patches: torch.Tensor, idx: int) -> list[int]:
+    def mark_patches(self, patches: torch.Tensor, idx: int
+                     ) -> list[int]:
         """Function to mark patches channels with findings using a number >> 1
 
         Args:
@@ -87,24 +116,27 @@ class ImageViewer:
             idx (int): Index of the image in the dataset.
 
         Returns:
-            list: List of indices of the marked patches.
+            list (int): List with indices of the marked patches.
         """
-        logits, _ = self.predictions_outputs[idx]
-        preds = torch.argmax(logits, dim=-1).flatten().tolist()
+        probs, _ = self.predictions_outputs[idx]
+        preds = torch.argmax(probs, dim=-1).flatten().tolist()
         changed_patches_idx = []
         for i, label in enumerate(preds):
             match label:
                 case 2:
-                    channel = 2 # Drawing blue bounding shades for benign type
+                    channel = 1 # Drawing green bounding shade for BIRADS 3
                 case 3:
-                    channel = 0 # Drawing red bounding shades for malignant type
-                case _:  # Normal case, skip
+                    channel = 2 # Drawing blue bounding shade for BIRADS 4
+                case 4:
+                    channel = 0 # Drawing red bounding shade for BIRADS 5
+                case _:  # Normal or background cases, skip
                     continue
-            patches[i][channel, :, :] = 1e5  # Just a large number to mark
             changed_patches_idx.append(i)
+            patches[i][channel, :, :] = 1e5  # Just a large number to mark
         return changed_patches_idx
 
-    def mark_patches_to_save(self, patches: torch.Tensor, idx: int) -> list[int]:
+    def mark_patches_to_save(self, patches: torch.Tensor, idx: int
+                             ) -> list[int]:
         """Function to mark patches for saving with colored borders.
 
         Args:
@@ -113,19 +145,22 @@ class ImageViewer:
             idx (int): Index of the image in the dataset.
 
         Returns:
-            list: List of indices of the marked patches.
+            list (int): List with indices of the marked patches.
         """
-        logits, _ = self.predictions_outputs[idx]
-        preds = torch.argmax(logits, dim=-1).flatten().tolist()
+        probs, _ = self.predictions_outputs[idx]
+        preds = torch.argmax(probs, dim=-1).flatten().tolist()
         changed_patches_idx = []
         for i, label in enumerate(preds):
             match label:
                 case 2:
-                    channel = 2  # Drawing blue bounding box for benign type
+                    channel = 1 # Drawing green bounding box for BIRADS 3
                 case 3:
-                    channel = 0  # Drawing red bounding box for malignant type
+                    channel = 2 # Drawing blue bounding box for BIRADS 4
+                case 4:
+                    channel = 0 # Drawing red bounding box for BIRADS 5
                 case _:  # Normal case, skip
                     continue
+            changed_patches_idx.append(i)
             channels = [0, 1, 2]
             channels.remove(channel)
             # Adding colored borders
@@ -134,7 +169,6 @@ class ImageViewer:
             for c in channels:
                 patches[i][c, [1, -2], 1:-1] = 0
                 patches[i][c, 1:-1, [1, -2]] = 0
-            changed_patches_idx.append(i)
         return changed_patches_idx
 
     def im_show(self, idx: int, show_individuals: bool = False) -> None:
@@ -148,8 +182,12 @@ class ImageViewer:
         results = self.ds[idx]
         assert len(results) > 2
         patches, label, (ori_hight, ori_width) = results
-        changed_patches_idx = self.mark_patches(patches, idx)
-        img = self.image_reconstuct(patches, ori_hight, ori_width)
+        patches_copy = patches.clone().detach()
+        ori_img = self.image_reconstuct(patches, ori_hight, ori_width)
+        _ = self.mark_patches(patches, idx)
+        changed_patches_idx = self.mark_patches_to_save(patches_copy, idx)
+        img = self.colored_img_reconstruct(patches, ori_hight, 
+                                           ori_width, ori_img)
         fig, ax = plt.subplots(figsize=(img.shape[1] / 48, img.shape[2] / 48))
         ax.imshow(img.permute(1, 2, 0))
         ax.set_title(f"True label: {label}")
@@ -157,9 +195,10 @@ class ImageViewer:
         if show_individuals:
             for i in changed_patches_idx:
                 fig, ax = plt.subplots(
-                    figsize=(patches[i].shape[1] / 48, patches[i].shape[2] / 48)
+                    figsize=(patches_copy[i].shape[1] / 48, 
+                             patches_copy[i].shape[2] / 48)
                 )
-                ax.imshow(patches[i].permute(1, 2, 0))
+                ax.imshow(patches_copy[i].permute(1, 2, 0))
                 plt.show()
 
     def save_imgs(
@@ -182,11 +221,13 @@ class ImageViewer:
         patches, label, (ori_hight, ori_width) = results
         to_save_patches = patches.clone()
         # Marking and reconstructing image
+        ori_img = self.image_reconstuct(patches, ori_hight, ori_width)
         changed_patches_idx = self.mark_patches_to_save(to_save_patches, idx)
         _ = self.mark_patches(patches, idx)
-        img = self.image_reconstuct(patches, ori_hight, ori_width)
+        img = self.colored_img_reconstruct(patches, ori_hight, 
+                                           ori_width, ori_img)
         # Saving image
-        name = f'BIRADS_{label}'
+        name = f'BIRADS_{label if label == 1 else label + 1}'
         path = Path(saving_path + f"{dataset_name}/" + 
                     f"{name}_annotated/{idx}.png")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -214,5 +255,50 @@ class ImageViewer:
             saving_path (str, optional): Path where the images will be saved. \
                 Defaults to "./classified_imgs/".
         """
-        for i in range(len(self.ds)):
+        for i in tqdm(range(len(self.ds)),'Saving classified images'):
             self.save_imgs(i, dataset_name, saving_path)
+
+if __name__ == '__main__':
+    # Reproducibility seeds
+    torch.manual_seed(0)
+    random.seed(0)
+    np.random.seed(0)
+    
+    # Testing dataset
+    img_df = pd.read_csv(Path(r"..\Dataset\CSV_Files\VinDr-Mammo_new.csv"), 
+                         low_memory=False)
+    img_dirs = {"vindr-mammo": r"..\Dataset\VinDr-Mammo"}
+    label_map = {-1: 0, 1: 1, 2: 2, 3: 2, 4: 3, 5: 4}
+    moments = [
+        [0.2217128425836563, 0.2217128425836563, 0.2217128425836563],
+        [0.8422049880027771, 0.8422049880027771, 0.8422049880027771],
+    ]
+    n = 200
+    ds = PatchesData(
+        img_df=img_df.sample(n, random_state=0).reset_index(drop = True),
+        imgs_dirs=img_dirs,
+        label_map=label_map,
+        viewing=True,
+        patch_step=448,
+        patch_size=448,
+        moments=moments,
+    )
+    shapes_lab = []
+    for i in range(n):
+        result = ds[i]
+        if len(result) == 3:
+            imgs, label, dims = result
+        else:
+            imgs, label = result
+            dims = None
+        shapes_lab.append((imgs.shape, label))
+    fake_outputs = [(torch.rand((x[0][0], 5)), x[1]) for x in shapes_lab]
+    viewer = ImageViewer(
+        img_df.sample(n, random_state=0).reset_index(drop=True),
+        img_dirs,
+        fake_outputs,
+        patch_step=448,
+    )
+    # for i in range(5):
+    #     viewer.im_show(i, False)
+    viewer.save_all()

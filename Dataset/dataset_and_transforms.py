@@ -87,7 +87,7 @@ class Data(Dataset):
             directory.
             label_map (dict[int, int] | None, optional): dictionary with \
             relabeling for sequential classes. Defaults to None, so labels \
-            are remapped to {-1: 0, 1: 1, 3: 2, 4: 3, 5: 4}.
+            are remapped to {-1: 0, 1: 1, 2: 2, 3: 2, 4: 3, 5: 4}.
             read_function (Callable[..., object], optional): image reading \
             function. Defaults to decode_image.
             read_mode (str, optional): reading format. Defaults to "RGB".
@@ -103,7 +103,7 @@ class Data(Dataset):
         self.df = img_df
         self.img_dirs = imgs_dirs
         self.read_function = partial(read_function, mode=read_mode)
-        self.label_map = {-1: 0, 1: 1, 3: 2, 4: 3, 5: 4} if label_map is None \
+        self.label_map = {-1: 0, 1: 1, 2: 2, 3: 2, 4: 3, 5: 4} if label_map is None \
             else label_map
         self.return_idx = return_idx
         transforms_lst:list[v2.Transform] = [v2.ToDtype(dtype=torch.float32, 
@@ -190,7 +190,7 @@ class PatchesData(Data):
             directory.
             label_map (dict[int, int] | None, optional): dictionary with \
             relabeling for sequential classes. Defaults to None, so labels are \
-            remapped to {-1: 0, 1: 1, 3: 2, 4: 3, 5: 4}.
+            remapped to {-1: 0, 1: 1, 2: 2, 3: 2, 4: 3, 5: 4}.
             viewing (bool): whether using dataset to reconstruct and view full \
             size image from patches. Defaults to False.
             patch_size (int): patch image size. Defaults to 448.
@@ -266,9 +266,9 @@ if __name__ == '__main__':
     np.random.seed(0)
 
     # Testing dataset
-    img_df = pd.read_csv(r"Dataset\CSV_Files\VinDr-Mammo_new.csv", 
+    img_df = pd.read_csv(r"..\Dataset\CSV_Files\VinDr-Mammo_new.csv", 
                          low_memory=False)
-    img_dirs = {"vindr-mammo": r"Dataset\VinDr-Mammo"}
+    img_dirs = {"vindr-mammo": r"..\Dataset\VinDr-Mammo"}
     label_map = {1: 0, 2: 1, 3: 2, 4: 3, 5: 4}
     moments = [
         [0.2217128425836563, 0.2217128425836563, 0.2217128425836563],
@@ -284,7 +284,7 @@ if __name__ == '__main__':
         target_size=(448, 448),
         moments=moments,
     )
-    for i in range(4):
+    for i in range(10):
         result = ds[i]
         if len(result) == 3:
             imgs, label, dims = result
