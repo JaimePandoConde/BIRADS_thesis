@@ -161,14 +161,12 @@ class ImageViewer:
                 case _:  # Normal case, skip
                     continue
             changed_patches_idx.append(i)
-            channels = [0, 1, 2]
-            channels.remove(channel)
+            patches[i][:, [1, -2], 1:-1] = 0
+            patches[i][:, 1:-1, [1, -2]] = 0
             # Adding colored borders
             patches[i][channel, [1, -2], 1:-1] = 1
             patches[i][channel, 1:-1, [1, -2]] = 1
-            for c in channels:
-                patches[i][c, [1, -2], 1:-1] = 0
-                patches[i][c, 1:-1, [1, -2]] = 0
+
         return changed_patches_idx
 
     def im_show(self, idx: int, show_individuals: bool = False) -> None:
@@ -188,16 +186,13 @@ class ImageViewer:
         changed_patches_idx = self.mark_patches_to_save(patches_copy, idx)
         img = self.colored_img_reconstruct(patches, ori_hight, 
                                            ori_width, ori_img)
-        fig, ax = plt.subplots(figsize=(img.shape[1] / 48, img.shape[2] / 48))
+        fig, ax = plt.subplots()
         ax.imshow(img.permute(1, 2, 0))
         ax.set_title(f"True label: {label}")
         plt.show()
         if show_individuals:
             for i in changed_patches_idx:
-                fig, ax = plt.subplots(
-                    figsize=(patches_copy[i].shape[1] / 48, 
-                             patches_copy[i].shape[2] / 48)
-                )
+                fig, ax = plt.subplots()
                 ax.imshow(patches_copy[i].permute(1, 2, 0))
                 plt.show()
 
@@ -273,13 +268,13 @@ if __name__ == '__main__':
         [0.2217128425836563, 0.2217128425836563, 0.2217128425836563],
         [0.8422049880027771, 0.8422049880027771, 0.8422049880027771],
     ]
-    n = 200
+    n = 10
     ds = PatchesData(
         img_df=img_df.sample(n, random_state=0).reset_index(drop = True),
         imgs_dirs=img_dirs,
         label_map=label_map,
         viewing=True,
-        patch_step=448,
+        patch_step=224,
         patch_size=448,
         moments=moments,
     )
@@ -297,8 +292,8 @@ if __name__ == '__main__':
         img_df.sample(n, random_state=0).reset_index(drop=True),
         img_dirs,
         fake_outputs,
-        patch_step=448,
+        patch_step=224,
     )
-    # for i in range(5):
-    #     viewer.im_show(i, False)
-    viewer.save_all()
+    for i in range(n):
+        viewer.im_show(i, False)
+    #viewer.save_all()

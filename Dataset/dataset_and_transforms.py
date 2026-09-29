@@ -284,7 +284,7 @@ if __name__ == '__main__':
         target_size=(448, 448),
         moments=moments,
     )
-    for i in range(10):
+    for i in range(1):
         result = ds[i]
         if len(result) == 3:
             imgs, label, dims = result
