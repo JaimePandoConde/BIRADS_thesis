@@ -1,5 +1,6 @@
 import pytorch_lightning as L
 import torch
+import torchvision
 from matplotlib import pyplot as plt
 from pytorch_lightning.callbacks import (
     BasePredictionWriter,
@@ -7,12 +8,20 @@ from pytorch_lightning.callbacks import (
     ModelSummary,
 )
 from sklearn.metrics import classification_report
+from torch import nn
 from torchmetrics.classification import (
     Accuracy,
     MulticlassConfusionMatrix,
     MulticlassF1Score,
 )
-from torchvision.models import maxvit_t, swin_b, swin_v2_b, vit_b_16
+from torchvision.models import (
+    maxvit_t,
+    regnet_y_16gf,
+    resnet101,
+    swin_b,
+    swin_v2_b,
+    vit_b_16,
+)
 
 # from pytorch_lightning.cli import LightningCLI
 
@@ -27,23 +36,30 @@ from torchvision.models import maxvit_t, swin_b, swin_v2_b, vit_b_16
 # print(trainer.checkpoint_callback.best_model_path)
 # print(trainer.checkpoint_callback.last_model_path)
 
+
 class Classifier(L.LightningModule):
     def __init__(self,
                  num_classes: int = 5,
-                 lr=1e-3,
-                 weight_decay = 0.01,
-                 lr_patience=4,
+                 lr: float = 1e-3,
+                 weight_decay: float = 0.01,
+                 lr_patience: int = 4,
                  sched_milestone: int = 20):
         """General classifier base class, not intended to be used as a \
             standalone.
 
         Args:
             num_classes (int, optional): Classes amount. Defaults to 5.
+            lr (float, optional): Learning rate. Defaults to 1e-3.
+            weight_decay (float, optional): Weight decay. Defaults to 0.01.
+            lr_patience (int, optional): Patience for learning rate scheduler. \
+                Defaults to 4.
+            sched_milestone (int, optional): Milestone for scheduler. \
+                Defaults to 20.
         """
         super().__init__()
         self.save_hyperparameters()
         self.model = self.set_model()
-        self.loss = torch.nn.CrossEntropyLoss()
+        self.loss = nn.CrossEntropyLoss()
         self.train_acc = Accuracy(task="multiclass", num_classes=num_classes)
         self.val_acc = Accuracy(task="multiclass", num_classes=num_classes)
         self.test_acc = Accuracy(task="multiclass", num_classes=num_classes)
@@ -56,12 +72,17 @@ class Classifier(L.LightningModule):
         self.validation_output = []
         self.test_output = []
 
-    def set_model(self):
+    def set_model(self) -> nn.Module:
+        """Model setter, to be implemented in subclasses.
+
+        Returns:
+            nn.Module: The initialized model.
+        """
         # Model placeholder
-        return torch.nn.Sequential(torch.nn.Flatten(),
-                    torch.nn.Linear(448*448, 448),
-                    torch.nn.ReLU(),
-                    torch.nn.Linear(448, self.hparams.num_classes)) 
+        return nn.Sequential(
+            nn.Flatten(), torchvision.ops.MLP(448**2, 
+                                              [448, self.hparams.num_classes])
+        )
 
     def forward(self, x):
         return self.model(x)
@@ -74,7 +95,8 @@ class Classifier(L.LightningModule):
             T_max=self.hparams.sched_milestone,
             eta_min=self.hparams.lr*1e-3)
         scheduler_plat = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer, mode="max", factor=2e-1, patience=self.hparams.lr_patience
+            optimizer, mode="max", factor=2e-1, 
+            patience=self.hparams.lr_patience
         )
         scheduler = torch.optim.lr_scheduler.SequentialLR(
             optimizer,[scheduler_cos, scheduler_plat],
@@ -157,19 +179,30 @@ class Classifier(L.LightningModule):
 
     def predict_step(self, batch, batch_idx, dataloader_idx=0):
         x, y = batch
-        return torch.nn.Softmax(dim=-1)(self(x)), y
+        return nn.Softmax(dim=-1)(self(x)), y
 
 
 class Swin(Classifier):
     def __init__(
         self,
         num_classes: int = 5,
-        lr=1e-3,
-        weight_decay=0.01,
-        lr_patience=4,
+        lr: float = 1e-3,
+        weight_decay: float = 0.01,
+        lr_patience: int = 4,
         sched_milestone: int = 20,
-        version: int = 1,
-    ):
+        version: int = 1):
+        """Swin transformer classfier.
+        
+        Args:
+            num_classes (int, optional): Classes amount. Defaults to 5.
+            lr (float, optional): Learning rate. Defaults to 1e-3.
+            weight_decay (float, optional): Weight decay. Defaults to 0.01.
+            lr_patience (int, optional): Patience for learning rate scheduler. \
+                Defaults to 4.
+            sched_milestone (int, optional): Milestone for scheduler change \
+                from cosine to plateu type. Defaults to 20.
+            version (int, optional): Version of the model. Defaults to 1.
+        """
         self.version = version
         super().__init__(
             num_classes=num_classes,
@@ -179,17 +212,192 @@ class Swin(Classifier):
             sched_milestone=sched_milestone,
         )
 
-    def set_model(self):
+    def set_model(self) -> nn.Module:
+        """Sets the Swin transformer model based on the specified version.
+
+        Raises:
+            ValueError: If an invalid version is specified.
+
+        Returns:
+            nn.Module: The initialized model.
+        """
         # Changing classification output to num_classes labels
-        model = swin_b()
-        model.head = torch.nn.Linear(
+        if self.version == 1:
+            model = swin_b()
+        elif self.version == 2:
+            model = swin_v2_b()
+        else:
+            raise ValueError("Invalid version specified. Use 1 or 2.")
+        model.head = nn.Linear(
             in_features=1024, out_features=self.hparams.num_classes,
             bias=True)
         print("Swin transformer model was set")
         return model
+    
+class ViT(Classifier):
+    def __init__(
+        self,
+        num_classes: int = 5,
+        lr: float = 1e-3,
+        weight_decay: float = 0.01,
+        lr_patience: int = 4,
+        sched_milestone: int = 20):
+        """ViT transformer classfier.
+        
+        Args:
+            num_classes (int, optional): Classes amount. Defaults to 5.
+            lr (float, optional): Learning rate. Defaults to 1e-3.
+            weight_decay (float, optional): Weight decay. Defaults to 0.01.
+            lr_patience (int, optional): Patience for learning rate scheduler. \
+                Defaults to 4.
+            sched_milestone (int, optional): Milestone for scheduler. \
+                Defaults to 20.
+        """
+        super().__init__(
+            num_classes=num_classes,
+            lr=lr,
+            weight_decay=weight_decay,
+            lr_patience=lr_patience,
+            sched_milestone=sched_milestone,
+        )
 
+    def set_model(self) -> nn.Module:
+        """Sets the ViT transformer model.
 
-    # model.classifier[-1] = torch.nn.Linear(512, 5, bias =True)
+        Returns:
+            nn.Module: The initialized model.
+        """
+        # Changing classification output to num_classes labels
+        model = vit_b_16()
+        model.heads[0] = nn.Linear(
+            in_features=768, out_features=self.hparams.num_classes,
+            bias=True)
+        print("ViT transformer model was set")
+        return model
+    
+class MaxViT(Classifier):
+    def __init__(
+        self,
+        num_classes: int = 5,
+        lr: float = 1e-3,
+        weight_decay: float = 0.01,
+        lr_patience: int = 4,
+        sched_milestone: int = 20):
+        """MaxViT transformer classfier.
+        
+        Args:
+            num_classes (int, optional): Classes amount. Defaults to 5.
+            lr (float, optional): Learning rate. Defaults to 1e-3.
+            weight_decay (float, optional): Weight decay. Defaults to 0.01.
+            lr_patience (int, optional): Patience for learning rate scheduler. \
+                Defaults to 4.
+            sched_milestone (int, optional): Milestone for scheduler. \
+                Defaults to 20.
+        """
+        super().__init__(
+            num_classes=num_classes,
+            lr=lr,
+            weight_decay=weight_decay,
+            lr_patience=lr_patience,
+            sched_milestone=sched_milestone,
+        )
+
+    def set_model(self) -> nn.Module:
+        """Sets the MaxViT transformer model.
+
+        Returns:
+            nn.Module: The initialized model.
+        """
+        # Changing classification output to num_classes labels
+        model = maxvit_t()
+        model.classifier[-1] = nn.Linear(
+            in_features=512, out_features=self.hparams.num_classes,
+            bias=True)
+        print("MaxViT transformer model was set")
+        return model
+    
+class RegNety16(Classifier):
+    def __init__(
+        self,
+        num_classes: int = 5,
+        lr: float = 1e-3,
+        weight_decay: float = 0.01,
+        lr_patience: int = 4,
+        sched_milestone: int = 20):
+        """RegNety16 transformer classfier.
+        
+        Args:
+            num_classes (int, optional): Classes amount. Defaults to 5.
+            lr (float, optional): Learning rate. Defaults to 1e-3.
+            weight_decay (float, optional): Weight decay. Defaults to 0.01.
+            lr_patience (int, optional): Patience for learning rate scheduler. \
+                Defaults to 4.
+            sched_milestone (int, optional): Milestone for scheduler. \
+                Defaults to 20.
+        """
+        super().__init__(
+            num_classes=num_classes,
+            lr=lr,
+            weight_decay=weight_decay,
+            lr_patience=lr_patience,
+            sched_milestone=sched_milestone,
+        )
+
+    def set_model(self) -> nn.Module:
+        """Sets the RegNety16 transformer model.
+
+        Returns:
+            nn.Module: The initialized model.
+        """
+        # Changing classification output to num_classes labels
+        model = regnet_y_16gf()
+        model.fc = nn.Linear(
+            in_features=3024, out_features=self.hparams.num_classes,
+            bias=True)
+        print("RegNety16 model was set")
+        return model
+    
+class ResNet101(Classifier):
+    def __init__(
+        self,
+        num_classes: int = 5,
+        lr: float = 1e-3,
+        weight_decay: float = 0.01,
+        lr_patience: int = 4,
+        sched_milestone: int = 20):
+        """RegNety16 transformer classfier.
+        
+        Args:
+            num_classes (int, optional): Classes amount. Defaults to 5.
+            lr (float, optional): Learning rate. Defaults to 1e-3.
+            weight_decay (float, optional): Weight decay. Defaults to 0.01.
+            lr_patience (int, optional): Patience for learning rate scheduler. \
+                Defaults to 4.
+            sched_milestone (int, optional): Milestone for scheduler. \
+                Defaults to 20.
+        """
+        super().__init__(
+            num_classes=num_classes,
+            lr=lr,
+            weight_decay=weight_decay,
+            lr_patience=lr_patience,
+            sched_milestone=sched_milestone,
+        )
+
+    def set_model(self) -> nn.Module:
+        """Sets the ResNet101 transformer model.
+
+        Returns:
+            nn.Module: The initialized model.
+        """
+        # Changing classification output to num_classes labels
+        model = resnet101()
+        model.fc = nn.Linear(
+            in_features=2048, out_features=self.hparams.num_classes,
+            bias=True)
+        print("ResNet101 model was set")
+        return model
+
 
 
 # Compile the model
@@ -210,8 +418,8 @@ class Swin(Classifier):
 # Dataloader performance boost
 
 if __name__ == '__main__':
-    model = Swin(version=1)
+    model = swin_b()
     # t = torch.rand((2,5))
-    # print(t, torch.nn.Softmax(dim =-1)(t))
-    print(model.model)
+    # print(t, nn.Softmax(dim =-1)(t))
+    print(model)
     
