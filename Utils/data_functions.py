@@ -5,12 +5,12 @@ from sklearn.model_selection import train_test_split
 from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
-from Datasets.pytorch_dataset_and_transforms import PatchesData
+# from Datasets.pytorch_dataset_and_transforms import PatchesData
 
 
 def moments_calculation(
     ds: Dataset, batch: int = 30
-) -> tuple[list[float], list[float]]:
+) -> torch.Tensor:
     """Calculates the mean and standard deviation of a dataset.
 
     Args:
@@ -18,20 +18,25 @@ def moments_calculation(
         batch (int, optional): The batch size. Defaults to 30.
 
     Returns:
-        tuple[list[float], list[float]]: The calculated mean and standard \
-            deviation.
+        torch.Tensor: The calculated mean and standard \
+            deviation per channel ((u_1, u_2, u_3), (s_1, s_2, s_3)).
     """
+    img_shape = ds[0][0].shape[-1]
     means = []
-    for btch in tqdm(DataLoader(ds, batch), desc="Moments calculation"):
+    n = len(ds) * (img_shape ** 2) - 1
+    loader = DataLoader(ds, batch, num_workers=4, prefetch_factor=2, persistent_workers=True)#, pin_memory=True)
+    for btch in tqdm(loader, desc="Mean calculation"):
         means.append(btch[0].mean(dim=(-2, -1), keepdim=True))
+    m = torch.concat(means, dim=0).mean(dim=(0, 2, 3))
 
-    m, std = (
-        torch.concat(means, dim=0).mean(dim=(0, 2, 3)).tolist(),
-        (torch.concat(means, dim=0).std(dim=(0, 2, 3)) * (
-            len(means) ** 0.5)).tolist(),
-    )  # By central limit theorem
-    print("Moments were gotten as:", f"mean = {m}", f"{std=}")
-    return m, std
+    rss = torch.zeros((1,3,1,1))
+    m_reshaped = m.view(1,3,1,1)
+    for btch in tqdm(loader,desc='Std calculation'):
+        rss += ((btch[0] - m_reshaped)**2).sum(dim=(0, 2, 3), keepdim=True)
+    std = ((rss / n) ** 0.5).flatten()
+
+    print("Moments were got as:", f"mean = {m}", f"{std=}")
+    return torch.stack((m, std))
 
 
 def get_class_weights(df: pd.DataFrame) -> np.ndarray:
@@ -44,6 +49,7 @@ def get_class_weights(df: pd.DataFrame) -> np.ndarray:
         np.ndarray: The calculated class weights.
     """
     counts = df['BIRADS'].value_counts()
+    # Original labels to model codification labels 
     counts.index = counts.index.map({-1: 0, 1: 1, 3: 2, 4: 3, 5: 4})
     counts.sort_index(ascending=True, inplace=True)
     w = ((1/counts) / (1/counts).sum())
@@ -57,7 +63,7 @@ def filter_df(df: pd.DataFrame):
     birads = df.loc[idx, 'BIRADS'].reset_index(drop = True)
     return pd.DataFrame({'idx': idx, 'BIRADS': birads})
 
-def split_df(df: pd.DataFrame, val_test_percents = (0.04, 0.01),
+def split_df(df: pd.DataFrame, val_test_percents = (0.04, 0.02),
              seed: int = 42):
     idx_train, idx_temp = train_test_split(df,test_size=sum(val_test_percents),
                                            random_state=seed,
@@ -78,8 +84,9 @@ def idx_to_patches_idx(idx: np.ndarray):
     new_idx = (idx + offset).flatten()
     return new_idx
 
-def patches_df_split(df, val_test_percents: tuple[float, float] = (0.04, 0.01),
-                     seed = 42):
+def patches_df_split(
+    df, val_test_percents: tuple[float, float] = (0.04, 0.02), seed=42
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     fil = filter_df(df)
     train, val, test = split_df(fil, val_test_percents, seed)
     id_train = idx_to_patches_idx(train)
@@ -105,15 +112,28 @@ def patches_df_to_full_size_df(patches_df: pd.DataFrame,
         drop=True
     )
 
-
+def filter_by_BIRADS(df, birads: int = -1):
+    # Removing BIRADS == birads
+    filtered = filter_df(df) # Getting one index per each 10 in patches
+    filtered = filtered[filtered['BIRADS'] != birads]
+    # Recovering all idxs
+    filtered_idx = idx_to_patches_idx(filtered["idx"].to_numpy())
+    return df.iloc[filtered_idx,:].reset_index(drop=True)
 if __name__ == '__main__':
-    df = pd.read_csv(r"..\Dataset\CSV_Files\VinDr_mammo_new_patches.csv", 
-                     low_memory=False)
+    # df = pd.read_csv(r"..\Dataset\CSV_Files\VinDr_mammo_new_patches.csv", 
+    #                  low_memory=False)
     #df = df[(df['BIRADS'] != 2) & (df['BIRADS'] != -1)].reset_index(drop=True)
     # ds = PatchesData(df, {'vindr-mammo': '../Dataset/VinDr-Mammo'})
     # moments = moments_calculation(ds)
     # print(moments)
     # get_class_weights(df)
-    (train_df, val_df, test_df) = patches_df_split(df)
-    full_size_test = patches_df_to_full_size_df(test_df)
-    print(full_size_test.head())
+
+    # (train_df, val_df, test_df) = patches_df_split(df)
+    # full_size_test = patches_df_to_full_size_df(test_df)
+    # print(full_size_test.head())
+    img = torch.rand((2,3,2,2))
+    means = img.mean(dim=(0, 2,3), keepdim=True)
+    s = torch.ones_like(means)
+    subst = ((img - means) ** 2).sum(dim=(0, 2, 3), keepdim=True)
+    s += subst
+    print(img, means, subst, s)

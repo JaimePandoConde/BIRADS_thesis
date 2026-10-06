@@ -1,18 +1,165 @@
+from pathlib import Path
+from typing import Any
+
 import pandas as pd
 import pytorch_lightning as L
-from torch.utils.data import DataLoader, Dataset
-from tqdm import tqdm
+import torch
+from torch.utils.data import DataLoader, WeightedRandomSampler
 
-import Datasets.pytorch_dataset_and_transforms
+from Datasets.pytorch_dataset_and_transforms import Data, PatchesData
+from Utils.data_functions import (
+    filter_by_BIRADS,
+    get_class_weights,
+    moments_calculation,
+    patches_df_split,
+    patches_df_to_full_size_df,
+)
+
 
 class VinDrPatchesData(L.LightningDataModule):
-    pass
+    def __init__(
+        self,
+        patches_cvs_path: str,
+        full_size_cvs_path: str,
+        predict_csv_path: str,
+        patches_dir: dict,
+        predict_dir: dict,
+        batch_size: int = 6,
+        patch_size: int = 448,
+        patch_step: int = 112,
+        premade_splits: bool = False,
+        val_test_percents: tuple[float, float] = (0.04, 0.02),
+        random_seed: int = 42,
+    ):
+        super().__init__()
+        self.save_hyperparameters()
+
+    def prepare_data(self) -> None:
+        if self.hparams.premade_splits:
+            return
+        df = pd.read_csv(self.hparams.patches_cvs_path, low_memory=False)
+        splits = patches_df_split(
+            df, self.hparams.val_test_percents, self.hparams.random_seed
+        )
+        names = ('train', 'val', 'test')
+        Path('./reproducibility_files').mkdir(exist_ok=True)
+        for i, split in enumerate(splits):
+            split.to_csv(f'./reproducibility_files/{names[i]}_patches.csv', 
+                         index=False)
+            print(f'Saved {names[i]} patch split as .csv file.')
+            full_size = patches_df_to_full_size_df(
+                split, self.hparams.full_size_cvs_path
+            )
+            full_size.to_csv(f'./reproducibility_files/{names[i]}_full_size.csv', 
+                             index=False)
+            print(f'Saved {names[i]} full size split as .csv file.')
+
+    def setup(self, stage: str) -> None:
+        if stage == 'fit':
+            # Getting class weights
+            df = pd.read_csv('./reproducibility_files/train_patches.csv', 
+                             low_memory=False)
+            # Removing BIRADS == 2
+            df = filter_by_BIRADS(df, 2)
+            self.hparams['class_weights'] = get_class_weights(df)
+
+            # Getting moments (mean, std)
+            filtered_df = filter_by_BIRADS(df, -1)
+            unnormalized = Data(filtered_df, self.hparams.patches_dir)
+            self.hparams['moments'] = moments_calculation(unnormalized)
+            torch.save(self.hparams['moments'], 
+                       './reproducibility_files/moments.pt')
+
+            # Setting training dataset
+            self.train_ds = Data(
+                df,
+                self.hparams.patches_dir,
+                moments=self.hparams.moments,
+                transforms=True,
+            )
+
+            # Setting validation dataset
+            df_val = pd.read_csv('./reproducibility_files/val_patches.csv', 
+                                low_memory=False)
+            df_val = filter_by_BIRADS(df_val, 2)
+            self.val_ds = Data(
+                df_val,
+                self.hparams.patches_dir,
+                moments=self.hparams.moments,
+            )
+        
+        if stage == 'test':
+            df = pd.read_csv('./reproducibility_files/test_patches.csv', 
+                             low_memory=False)
+            self.test_ds = Data(
+                df,
+                self.hparams.patches_dir,
+                moments=self.hparams.moments
+            )
+        if stage == 'predict':
+            df = pd.read_csv(self.hparams.predict_csv_path, low_memory=False)
+            self.predict_ds = PatchesData(
+                df,
+                self.hparams.predict_dir,
+                moments=self.hparams.moments,
+                patch_size = self.hparams.patch_size,
+                patch_step = self.hparams.patch_step
+            )
+
+    def train_dataloader(self) -> Any:
+        # Weighted random sampler to account for classes imbalance
+        labels = [label for _ , label in self.train_ds]
+        sampler_weights = self.hparams.class_weights[labels]
+        sampler = WeightedRandomSampler(
+                weights=sampler_weights,
+                num_samples=len(sampler_weights),
+                replacement=True # True = oversampling is allowed
+            )
+        return DataLoader(
+            self.train_ds,
+            self.hparams.batch_size,
+            sampler=sampler,
+            num_workers=4,
+            prefetch_factor=2,
+            persistent_workers=True,
+            pin_memory=True,
+        )
+    
+    def val_dataloader(self) -> Any:
+        return DataLoader(
+            self.val_ds,
+            self.hparams.batch_size,
+            num_workers=4,
+            prefetch_factor=2,
+        )
+    def test_dataloader(self) -> Any:
+        return DataLoader(
+            self.test_ds,
+            self.hparams.batch_size,
+            num_workers=4,
+            prefetch_factor=2,
+        )
+    
+    def predict_dataloader(self) -> Any:
+        return DataLoader(
+            self.predict_ds,
+            batch_size=1,
+            collate_fn = lambda batch: batch[0],
+            num_workers=4,
+            prefetch_factor=2,
+        )
+                    
 
 if __name__ == '__main__':
-    p = r"C:\Users\Jimmy\Documents\GitHub\Thesis\Dataset\CSV_Files\VinDr_mammo_new_patches.csv"
-    df = pd.read_csv(p, low_memory=False)
-    df = df[df['BIRADS'] != 0].reset_index(drop = True)
-    df = df[['source_dataset','classification', 'BIRADS', 'preprocessed_image_path']]
-    print(df.head())
-    # df['stratify_combined'] = df['source_dataset'].astype(str) + '_' + df['classification'].astype(str)
-    # print('DataFrame was set.')
+    data = VinDrPatchesData('../Dataset/CSV_Files/VinDr_mammo_new_patches.csv',
+                            '../Dataset/CSV_Files/VinDr-Mammo_new.csv',
+                            '../Dataset/CSV_Files/imagenes_medicas_grp.csv',
+                            {'vindr-mammo': '../Dataset/VinDr-Mammo/'},
+                            {'grp': '../Dataset/imagenes_medicas_grp/'})
+    data.prepare_data()
+    data.setup('fit')
+    data.setup('test')
+    data.setup('predict')
+    print(data.hparams)
+    print(getattr(data, 'predict_ds', "Doesn't exist."))
+    print(data.predict_dataloader())

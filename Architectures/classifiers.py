@@ -78,7 +78,7 @@ class Classifier(L.LightningModule):
         Returns:
             nn.Module: The initialized model.
         """
-        # Model placeholder
+        # Model placeholder (MLP)
         return nn.Sequential(
             nn.Flatten(), torchvision.ops.MLP(448**2, 
                                               [448, self.hparams.num_classes])

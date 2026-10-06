@@ -3,6 +3,7 @@ import os
 import random
 from collections.abc import Callable
 from functools import partial
+from numbers import Number
 from typing import Any
 
 import numpy as np
@@ -74,9 +75,9 @@ class Data(Dataset):
         label_map: dict[int, int] | None = None,
         read_function: Callable[..., object] = decode_image,
         read_mode: str = "RGB",
-        return_idx: bool = True,
+        return_idx: bool = False,
         target_size: tuple[int, int] | None = None,
-        moments: list[list[float]] | None = None,
+        moments: torch.Tensor | None = None,
         transforms: bool= False,
     ) -> None:
         """Dataset initialization function
@@ -92,7 +93,7 @@ class Data(Dataset):
             function. Defaults to decode_image.
             read_mode (str, optional): reading format. Defaults to "RGB".
             return_idx (bool, optional): whether to return the dataset index. \
-            Defaults to True.
+            Defaults to False.
             target_size (tuple[int] | None, optional): resizing dimensions. \
             Defaults to None.
             moments (Sequence[Sequence[float]] | None, optional): list with \
@@ -115,8 +116,7 @@ class Data(Dataset):
             )
         if transforms:
             degrees = 15.0
-            # assert to convince pylance
-            assert degrees is float
+            assert isinstance(degrees, Number)
             transforms_lst += [
                 v2.RandomHorizontalFlip(),
                 v2.RandomVerticalFlip(),
@@ -128,7 +128,7 @@ class Data(Dataset):
                                                             saturation=0, 
                                                             hue=0)], p=0.5)
                 ]
-        if moments:
+        if isinstance(moments, torch.Tensor):
             transforms_lst += [v2.Normalize(*moments, inplace=False)]
 
         self.transforms = v2.Compose(transforms_lst)
@@ -179,7 +179,7 @@ class PatchesData(Data):
         read_function: Callable[..., object] = decode_image,
         read_mode: str = "RGB",
         target_size: tuple[int, int] | None = None,
-        moments: list[list[float]] | None = None,
+        moments: torch.Tensor | None = None,
         transforms: bool = False,
     ) -> None:
         """Dataset class that splits images into patches.
@@ -270,10 +270,10 @@ if __name__ == '__main__':
                          low_memory=False)
     img_dirs = {"vindr-mammo": r"..\Dataset\VinDr-Mammo"}
     label_map = {1: 0, 2: 1, 3: 2, 4: 3, 5: 4}
-    moments = [
+    moments = torch.Tensor([
         [0.2217128425836563, 0.2217128425836563, 0.2217128425836563],
         [0.8422049880027771, 0.8422049880027771, 0.8422049880027771],
-    ]
+    ])
     ds = PatchesData(
         img_df=img_df,
         imgs_dirs=img_dirs,
