@@ -29,7 +29,7 @@ class VinDrPatchesData(L.LightningDataModule):
         patch_step: int = 112,
         premade_splits: bool = False,
         val_test_percents: tuple[float, float] = (0.04, 0.02),
-        random_seed: int = 42,
+        split_seed: int = 42,
     ):
         super().__init__()
         self.save_hyperparameters()
@@ -39,36 +39,41 @@ class VinDrPatchesData(L.LightningDataModule):
             return
         df = pd.read_csv(self.hparams.patches_cvs_path, low_memory=False)
         splits = patches_df_split(
-            df, self.hparams.val_test_percents, self.hparams.random_seed
+            df, self.hparams.val_test_percents, self.hparams.split_seed
         )
         names = ('train', 'val', 'test')
-        Path('./reproducibility_files').mkdir(exist_ok=True)
+        Path('./Reproducibility_files').mkdir(exist_ok=True)
         for i, split in enumerate(splits):
-            split.to_csv(f'./reproducibility_files/{names[i]}_patches.csv', 
+            split.to_csv(f'./Reproducibility_files/{names[i]}_patches.csv', 
                          index=False)
             print(f'Saved {names[i]} patch split as .csv file.')
             full_size = patches_df_to_full_size_df(
                 split, self.hparams.full_size_cvs_path
             )
-            full_size.to_csv(f'./reproducibility_files/{names[i]}_full_size.csv', 
+            full_size.to_csv(f'./Reproducibility_files/{names[i]}_full_size.csv', 
                              index=False)
             print(f'Saved {names[i]} full size split as .csv file.')
 
     def setup(self, stage: str) -> None:
         if stage == 'fit':
             # Getting class weights
-            df = pd.read_csv('./reproducibility_files/train_patches.csv', 
+            df = pd.read_csv('./Reproducibility_files/train_patches.csv', 
                              low_memory=False)
             # Removing BIRADS == 2
             df = filter_by_BIRADS(df, 2)
             self.hparams['class_weights'] = get_class_weights(df)
 
             # Getting moments (mean, std)
-            filtered_df = filter_by_BIRADS(df, -1)
-            unnormalized = Data(filtered_df, self.hparams.patches_dir)
-            self.hparams['moments'] = moments_calculation(unnormalized)
-            torch.save(self.hparams['moments'], 
-                       './reproducibility_files/moments.pt')
+            m_path = Path('./Reproducibility_files/moments.pt')
+            if m_path.exists():
+                self.hparams["moments"] = torch.load(m_path)
+                print("Mean and std of dataset imported as:", 
+                      self.hparams["moments"])
+            else:
+                filtered_df = filter_by_BIRADS(df, -1)
+                unnormalized = Data(filtered_df, self.hparams.patches_dir)
+                self.hparams['moments'] = moments_calculation(unnormalized)
+                torch.save(self.hparams['moments'], m_path)
 
             # Setting training dataset
             self.train_ds = Data(
@@ -79,7 +84,7 @@ class VinDrPatchesData(L.LightningDataModule):
             )
 
             # Setting validation dataset
-            df_val = pd.read_csv('./reproducibility_files/val_patches.csv', 
+            df_val = pd.read_csv('./Reproducibility_files/val_patches.csv', 
                                 low_memory=False)
             df_val = filter_by_BIRADS(df_val, 2)
             self.val_ds = Data(
@@ -89,7 +94,7 @@ class VinDrPatchesData(L.LightningDataModule):
             )
         
         if stage == 'test':
-            df = pd.read_csv('./reproducibility_files/test_patches.csv', 
+            df = pd.read_csv('./Reproducibility_files/test_patches.csv', 
                              low_memory=False)
             self.test_ds = Data(
                 df,
@@ -103,7 +108,8 @@ class VinDrPatchesData(L.LightningDataModule):
                 self.hparams.predict_dir,
                 moments=self.hparams.moments,
                 patch_size = self.hparams.patch_size,
-                patch_step = self.hparams.patch_step
+                patch_step = self.hparams.patch_step,
+                viewing=True,
             )
 
     def train_dataloader(self) -> Any:
@@ -147,6 +153,7 @@ class VinDrPatchesData(L.LightningDataModule):
             collate_fn = lambda batch: batch[0],
             num_workers=4,
             prefetch_factor=2,
+            persistent_workers=True
         )
                     
 
@@ -159,6 +166,13 @@ if __name__ == '__main__':
     data.prepare_data()
     data.setup('fit')
     data.setup('test')
+    data.setup('predict')
+    print(data.hparams)
+    print(getattr(data, 'predict_ds', "Doesn't exist."))
+    print(data.predict_dataloader())
+
+    data.hparams['predict_csv_path'] = '../Dataset/CSV_Files/grp_v2.csv'
+    data.hparams['predict_dir'] = {'grp_v2': '../Dataset/grp_v2/'}
     data.setup('predict')
     print(data.hparams)
     print(getattr(data, 'predict_ds', "Doesn't exist."))

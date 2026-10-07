@@ -8,7 +8,7 @@ from pytorch_lightning.callbacks import (
     ModelSummary,
 )
 from sklearn.metrics import classification_report
-from torch import nn
+from torch import int32, nn
 from torchmetrics.classification import (
     Accuracy,
     MulticlassConfusionMatrix,
@@ -22,20 +22,6 @@ from torchvision.models import (
     swin_v2_b,
     vit_b_16,
 )
-
-# from pytorch_lightning.cli import LightningCLI
-
-# checkpoint_callback = ModelCheckpoint(dirpath="my/path/", save_top_k=2, save_last=True,  monitor="val_loss")
-# trainer = Trainer(callbacks=[checkpoint_callback])
-# trainer.fit(model)
-
-# # Access best and last model checkpoint directly from the callback
-# print(checkpoint_callback.best_model_path)
-# print(checkpoint_callback.last_model_path)
-# # Or via the trainer
-# print(trainer.checkpoint_callback.best_model_path)
-# print(trainer.checkpoint_callback.last_model_path)
-
 
 class Classifier(L.LightningModule):
     def __init__(self,
@@ -67,10 +53,12 @@ class Classifier(L.LightningModule):
         self.val_f1 = MulticlassF1Score(num_classes=num_classes)
         self.test_f1 = MulticlassF1Score(num_classes=num_classes)
         self.confusion_matrix_test = MulticlassConfusionMatrix(num_classes)
-        self.confusion_matrix_val = MulticlassConfusionMatrix(num_classes)
-        self.confusion_matrix_pred = MulticlassConfusionMatrix(num_classes)
+        self.confusion_matrix_validation = MulticlassConfusionMatrix(num_classes)
+        # Background and BIRADS == 0 are considered as the same category now
+        self.confusion_matrix_predict = MulticlassConfusionMatrix(num_classes-1) 
         self.validation_output = []
         self.test_output = []
+        self.predict_output = []
 
     def set_model(self) -> nn.Module:
         """Model setter, to be implemented in subclasses.
@@ -85,7 +73,8 @@ class Classifier(L.LightningModule):
         )
 
     def forward(self, x):
-        return self.model(x)
+        # Applying softmax to get probabilities when predicting
+        return nn.Softmax(dim=-1)(self.model(x))
 
     def configure_optimizers(self):
         optimizer = torch.optim.AdamW(params=self.parameters(), 
@@ -106,11 +95,15 @@ class Classifier(L.LightningModule):
         return {"optimizer": optimizer, "lr_scheduler": scheduler, 
                 "monitor": "val_acc"}
 
-    def training_step(self, batch, batch_idx):
+    def _shared_eval_step(self, batch, batch_idx):
         x, y = batch
-        y_hat = self(x)
+        y_hat = self.model(x)
         loss = self.loss(y_hat, y)
         preds = y_hat.argmax(dim=-1)
+        return y, preds, loss
+    
+    def training_step(self, batch, batch_idx):
+        y, preds, loss = self._shared_eval_step(batch, batch_idx)
         self.train_acc(preds, y)
         self.train_f1(preds, y)
         values = {
@@ -123,11 +116,33 @@ class Classifier(L.LightningModule):
         self.log_dict(paired_vals, on_step=True, on_epoch=True)
         return loss
 
+    def validation_step(self, batch, batch_idx):
+        y, preds, loss = self._shared_eval_step(batch, batch_idx)
+        self.validation_output.append((preds, y))
+        self.val_acc(preds, y)
+        self.val_f1(preds, y)
+        values = {"val_loss": loss, "val_acc": self.val_acc, 
+                  "val_f1": self.val_f1}
+        paired_vals = {"loss": loss, "acc": self.val_acc, "f1": self.val_f1}
+        self.log_dict(values, prog_bar=True, on_step=True, on_epoch=True)
+        self.log_dict(paired_vals, on_step=True, on_epoch=True)
+
+    def on_validation_epoch_start(self):
+        self.validation_output.clear()
+        self.confusion_matrix_validation.reset()
+
+    def on_validation_epoch_end(self):
+        # Assuming len(validation output) > 1
+        preds, y = zip(*self.validation_output)
+        preds, y = torch.hstack(preds), torch.hstack(y)
+        self.confusion_matrix_validation(preds, y)
+
+    def on_fit_end(self):
+        _fig, _ax = self.confusion_matrix_validation.plot()
+        plt.show()
+
     def test_step(self, batch, batch_idx):
-        x, y = batch
-        y_hat = self(x)
-        loss = self.loss(y_hat, y)
-        preds = y_hat.argmax(dim=-1)
+        y, preds, loss = self._shared_eval_step(batch, batch_idx)
         self.test_output.append((preds, y))
         self.test_acc(preds, y)
         self.test_f1(preds, y)
@@ -146,42 +161,40 @@ class Classifier(L.LightningModule):
             classification_report(y.cpu().numpy(), preds.cpu().numpy(), 
                                   zero_division=0)
         )
-        fig_, ax_ = self.confusion_matrix_test.plot()
+        _fig, _ax = self.confusion_matrix_test.plot()
         plt.show()
 
-    def validation_step(self, batch, batch_idx):
-        x, y = batch
-        y_hat = self(x)
-        loss = self.loss(y_hat, y)
-        preds = y_hat.argmax(dim=-1)
-        self.validation_output.append((preds, y))
-        self.val_acc(preds, y)
-        self.val_f1(preds, y)
-        values = {"val_loss": loss, "val_acc": self.val_acc, 
-                  "val_f1": self.val_f1}
-        paired_vals = {"loss": loss, "acc": self.val_acc, "f1": self.val_f1}
-        self.log_dict(values, prog_bar=True, on_step=True, on_epoch=True)
-        self.log_dict(paired_vals, on_step=True, on_epoch=True)
+    def full_size_predict(self):
+        full_size_preds = torch.zeros(len(self.predict_output), dtype=torch.long)
+        labels = torch.zeros(len(self.predict_output), dtype=torch.long)
+        for i, (probs, label) in enumerate(self.predict_output):
+            # Conditional classification by higher BIRADS severity in image
+            preds = probs.argmax(dim = -1).view(-1)
+            if 4 in preds:
+                full_size_preds[i] = 3
+            elif 3 in preds:
+                full_size_preds[i] = 2
+            elif 2 in preds:
+                full_size_preds[i] = 1
+        return full_size_preds, labels
 
-    def on_validation_epoch_start(self):
-        self.validation_output.clear()
-        self.confusion_matrix_val.reset()
-
-    def on_validation_epoch_end(self):
-        # Assuming len(validation output) > 1
-        preds, y = zip(*self.validation_output)
-        preds, y = torch.hstack(preds), torch.hstack(y)
-        self.confusion_matrix_val(preds, y)
-
-    def on_fit_end(self):
-        fig_, ax_ = self.confusion_matrix_val.plot()
-        plt.show()
 
     def predict_step(self, batch, batch_idx, dataloader_idx=0):
-        x, y = batch
-        return nn.Softmax(dim=-1)(self(x)), y
+        x, y, _padding = batch
+        preds = self(x)
+        self.predict_output.append((preds, y))
 
-
+    def on_predict_end(self):
+        preds, y = self.full_size_predict()
+        print(
+            classification_report(y.cpu().numpy(), preds.cpu().numpy(), 
+                                  zero_division=0)
+        )
+        self.confusion_matrix_predict(preds, y)
+        _fig, _ax = self.confusion_matrix_predict.plot()
+        plt.show()
+        self.confusion_matrix_predict.reset()
+    
 class Swin(Classifier):
     def __init__(
         self,
@@ -398,28 +411,6 @@ class ResNet101(Classifier):
         print("ResNet101 model was set")
         return model
 
-
-
-# Compile the model
-# model = torch.compile(model)
-# Run with the Trainer
-# trainer = L.Trainer()
-# trainer.fit(model)
-
-# Select precision + general pytorch prec
-# trainer = Trainer(precision="bf16-mixed")
-
-# DONE: SequentialLR scheduler (cosine + plateu), the earlystop goes in the experiment
-
-# DONE: Weight decay 
-
-# gradient clipping with a max norm of 100.0
-
-# Dataloader performance boost
-
 if __name__ == '__main__':
-    model = swin_b()
-    # t = torch.rand((2,5))
-    # print(t, nn.Softmax(dim =-1)(t))
-    print(model)
+    model = Swin()
     

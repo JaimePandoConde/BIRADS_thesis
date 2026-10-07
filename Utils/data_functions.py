@@ -5,8 +5,6 @@ from sklearn.model_selection import train_test_split
 from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
-# from Datasets.pytorch_dataset_and_transforms import PatchesData
-
 
 def moments_calculation(
     ds: Dataset, batch: int = 30
@@ -119,21 +117,4 @@ def filter_by_BIRADS(df, birads: int = -1):
     # Recovering all idxs
     filtered_idx = idx_to_patches_idx(filtered["idx"].to_numpy())
     return df.iloc[filtered_idx,:].reset_index(drop=True)
-if __name__ == '__main__':
-    # df = pd.read_csv(r"..\Dataset\CSV_Files\VinDr_mammo_new_patches.csv", 
-    #                  low_memory=False)
-    #df = df[(df['BIRADS'] != 2) & (df['BIRADS'] != -1)].reset_index(drop=True)
-    # ds = PatchesData(df, {'vindr-mammo': '../Dataset/VinDr-Mammo'})
-    # moments = moments_calculation(ds)
-    # print(moments)
-    # get_class_weights(df)
 
-    # (train_df, val_df, test_df) = patches_df_split(df)
-    # full_size_test = patches_df_to_full_size_df(test_df)
-    # print(full_size_test.head())
-    img = torch.rand((2,3,2,2))
-    means = img.mean(dim=(0, 2,3), keepdim=True)
-    s = torch.ones_like(means)
-    subst = ((img - means) ** 2).sum(dim=(0, 2, 3), keepdim=True)
-    s += subst
-    print(img, means, subst, s)

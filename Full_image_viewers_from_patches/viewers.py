@@ -16,9 +16,10 @@ class ImageViewer:
     """Image reconstructor from patches."""
     def __init__(
         self,
-        df: pd.DataFrame,
-        img_dir: dict[str, str],
+        df: pd.DataFrame | None,
+        img_dir: dict[str, str] | None,
         predictions_outputs: list[tuple[torch.Tensor, int]],
+        ds: PatchesData | None = None,
         patch_size: int = 448,
         patch_step: int = 112,
     ) -> None:
@@ -30,16 +31,20 @@ class ImageViewer:
             img_dir (dict[str, str]): Mapping of dataset names to directories.
             predictions_outputs (list[tuple[torch.Tensor, int]]): Model outputs\
                 and true labels for each image.
+            ds (PatchesData, optional): Already implemented dataset
             patch_size (int, optional): Height and width of each square patch.
                 Defaults to 448.
             patch_step (int, optional): Distance between consecutive patch \
                 positions.
                 Defaults to 112.
         """
-        self.ds = PatchesData(
+        if ds:
+            self.ds = ds
+        else:
+            self.ds = PatchesData(
             df, img_dir, viewing=True, patch_size=patch_size, 
             patch_step=patch_step
-        )
+            )
         self.predictions_outputs = predictions_outputs
         self.patch_size = patch_size
         self.patch_step = patch_step
