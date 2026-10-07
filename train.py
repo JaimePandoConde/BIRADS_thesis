@@ -1,9 +1,67 @@
-from pytorch_lightning import Trainer, seed_everything
+from pathlib import Path
 
-seed_everything(42, workers=True)
-# sets seeds for numpy, torch and python.random.
-model = Model()
-trainer = Trainer(deterministic=True)
+import torch
+from pytorch_lightning import Trainer, seed_everything
+from pytorch_lightning.callbacks import EarlyStopping, LearningRateMonitor, ModelCheckpoint
+
+from Architectures.classifiers import (
+    Classifier,
+    MaxViT,
+    RegNety16,
+    ResNet101,
+    Swin,
+    ViT,
+)
+from Datasets.lightning_dataset import VinDrPatchesData
+from Full_image_viewers_from_patches.viewers import ImageViewer
+
+if __name__ == '__main__':
+    torch.set_float32_matmul_precision('high')
+    # Seting seeds for numpy, torch and python.random.
+    seed = 42
+    seed_everything(seed, workers=True)
+
+    # trainer = Trainer(fast_dev_run=True)
+    model = Swin(lr_patience=5)
+    # Checkpoint
+    saving_p = f"./model_checkpoints/{model.name}/"
+    Path(saving_p).mkdir(parents=True, exist_ok=True)
+    checkpoint_callback = ModelCheckpoint(
+        dirpath=saving_p,
+        save_top_k=2,
+        save_last=True,
+        monitor="val_acc",
+        filename= "{epoch}-{val_acc:.2f}",
+        mode = 'max'
+    )
+    # Callbacks
+    early_stopper = EarlyStopping('val_acc', patience=10, mode = 'max')
+    lr_monitor = LearningRateMonitor(logging_interval='epoch')
+    trainer_callbacks = [checkpoint_callback, early_stopper, lr_monitor]
+
+
+    # Training
+    trainer = Trainer(
+        max_epochs=2,
+        deterministic=True,
+        precision="bf16-mixed",
+        gradient_clip_val=100,
+        num_sanity_val_steps=0,
+        callbacks=trainer_callbacks,
+    )
+    #model = torch.compile(model, mode="reduce-overhead")
+    # Datasets
+    mammograms = VinDrPatchesData(
+        "../Dataset/CSV_Files/VinDr_mammo_new_patches.csv",
+        "../Dataset/CSV_Files/VinDr-Mammo_new.csv",
+        "../Dataset/CSV_Files/imagenes_medicas_grp.csv",
+        {"vindr-mammo": "../Dataset/VinDr-Mammo/"},
+        {"grp": "../Dataset/imagenes_medicas_grp/"},
+        premade_splits=True,
+        split_seed=seed
+    )
+    trainer.fit(model, mammograms)
+    trainer.test(model, mammograms)
 
 # from pytorch_lightning.cli import LightningCLI
 
@@ -17,21 +75,3 @@ trainer = Trainer(deterministic=True)
 # # Or via the trainer
 # print(trainer.checkpoint_callback.best_model_path)
 # print(trainer.checkpoint_callback.last_model_path)
-
-
-# Compile the model
-# model = torch.compile(model)
-# Run with the Trainer
-# trainer = L.Trainer()
-# trainer.fit(model)
-
-# Select precision + general pytorch prec
-# trainer = Trainer(precision="bf16-mixed")
-
-# DONE: SequentialLR scheduler (cosine + plateu), the earlystop goes in the experiment
-
-# DONE: Weight decay 
-
-# gradient clipping with a max norm of 100.0
-
-# DONE: Dataloader performance boost

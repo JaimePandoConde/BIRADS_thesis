@@ -5,6 +5,7 @@ import pandas as pd
 import pytorch_lightning as L
 import torch
 from torch.utils.data import DataLoader, WeightedRandomSampler
+from tqdm import tqdm
 
 from Datasets.pytorch_dataset_and_transforms import Data, PatchesData
 from Utils.data_functions import (
@@ -103,6 +104,7 @@ class VinDrPatchesData(L.LightningDataModule):
             )
         if stage == 'predict':
             df = pd.read_csv(self.hparams.predict_csv_path, low_memory=False)
+            df = df[df['BIRADS'] != 0]
             self.predict_ds = PatchesData(
                 df,
                 self.hparams.predict_dir,
@@ -114,7 +116,13 @@ class VinDrPatchesData(L.LightningDataModule):
 
     def train_dataloader(self) -> Any:
         # Weighted random sampler to account for classes imbalance
-        labels = [label for _ , label in self.train_ds]
+        labels = [
+            self.train_ds[i][1]
+            for i in tqdm(
+                range(len(self.train_ds)),
+                desc="Getting weighted random sampler labels",
+            )
+        ]
         sampler_weights = self.hparams.class_weights[labels]
         sampler = WeightedRandomSampler(
                 weights=sampler_weights,
@@ -137,6 +145,8 @@ class VinDrPatchesData(L.LightningDataModule):
             self.hparams.batch_size,
             num_workers=4,
             prefetch_factor=2,
+            persistent_workers=True,
+            pin_memory=True
         )
     def test_dataloader(self) -> Any:
         return DataLoader(
@@ -151,9 +161,7 @@ class VinDrPatchesData(L.LightningDataModule):
             self.predict_ds,
             batch_size=1,
             collate_fn = lambda batch: batch[0],
-            num_workers=4,
-            prefetch_factor=2,
-            persistent_workers=True
+            num_workers=0
         )
                     
 

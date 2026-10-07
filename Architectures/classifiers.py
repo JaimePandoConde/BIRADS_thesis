@@ -2,13 +2,8 @@ import pytorch_lightning as L
 import torch
 import torchvision
 from matplotlib import pyplot as plt
-from pytorch_lightning.callbacks import (
-    BasePredictionWriter,
-    ModelCheckpoint,
-    ModelSummary,
-)
 from sklearn.metrics import classification_report
-from torch import int32, nn
+from torch import nn
 from torchmetrics.classification import (
     Accuracy,
     MulticlassConfusionMatrix,
@@ -22,6 +17,7 @@ from torchvision.models import (
     swin_v2_b,
     vit_b_16,
 )
+
 
 class Classifier(L.LightningModule):
     def __init__(self,
@@ -68,7 +64,7 @@ class Classifier(L.LightningModule):
         """
         # Model placeholder (MLP)
         return nn.Sequential(
-            nn.Flatten(), torchvision.ops.MLP(448**2, 
+            nn.Flatten(), torchvision.ops.MLP(3*448**2, 
                                               [448, self.hparams.num_classes])
         )
 
@@ -80,20 +76,25 @@ class Classifier(L.LightningModule):
         optimizer = torch.optim.AdamW(params=self.parameters(), 
                                       lr=self.hparams.lr,
                                       weight_decay=self.hparams.weight_decay)
-        scheduler_cos = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer,
+        self.scheduler_cos = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer,
             T_max=self.hparams.sched_milestone,
             eta_min=self.hparams.lr*1e-3)
-        scheduler_plat = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        self.scheduler_plat = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer, mode="max", factor=2e-1, 
             patience=self.hparams.lr_patience
         )
-        scheduler = torch.optim.lr_scheduler.SequentialLR(
-            optimizer,[scheduler_cos, scheduler_plat],
-            milestones=self.hparams.sched_milestone
-            )
         print("Optimizer was set.")
-        return {"optimizer": optimizer, "lr_scheduler": scheduler, 
-                "monitor": "val_acc"}
+        return optimizer
+
+    def lr_scheduler_step(self, scheduler, optimizer_idx, metric):
+        # Switch behavior based on the current epoch
+        if self.current_epoch < self.hparams.sched_milestone:
+            self.scheduler_cos.step()
+        else:
+            # Fetch the val_loss logged in validation_step
+            val_acc = self.trainer.callback_metrics.get("val_acc")
+            if val_acc is not None:
+                self.scheduler_plat.step(val_acc)
 
     def _shared_eval_step(self, batch, batch_idx):
         x, y = batch
@@ -138,7 +139,16 @@ class Classifier(L.LightningModule):
         self.confusion_matrix_validation(preds, y)
 
     def on_fit_end(self):
-        _fig, _ax = self.confusion_matrix_validation.plot()
+        _fig, _ax = self.confusion_matrix_validation.plot(
+            labels=[
+                "Background",
+                "BIRADS 1",
+                "BIRADS 3",
+                "BIRADS 4",
+                "BIRADS 5",
+            ]
+        )
+        plt.title('Validation confusion matrix')
         plt.show()
 
     def test_step(self, batch, batch_idx):
@@ -157,11 +167,23 @@ class Classifier(L.LightningModule):
             preds, y = torch.hstack(preds), torch.hstack(y)
         else:
             preds, y = self.test_output[0]
+        labels_names = [
+            "Background",
+            "BIRADS 1",
+            "BIRADS 3",
+            "BIRADS 4",
+            "BIRADS 5",
+        ]
         print(
-            classification_report(y.cpu().numpy(), preds.cpu().numpy(), 
-                                  zero_division=0)
+            classification_report(
+                y.cpu().numpy(),
+                preds.cpu().numpy(),
+                zero_division=0,
+                target_names=labels_names,
+            )
         )
-        _fig, _ax = self.confusion_matrix_test.plot()
+        _fig, _ax = self.confusion_matrix_test.plot(labels=labels_names)
+        plt.title('Test confusion matrix')
         plt.show()
 
     def full_size_predict(self):
@@ -186,12 +208,14 @@ class Classifier(L.LightningModule):
 
     def on_predict_end(self):
         preds, y = self.full_size_predict()
+        labels_names = ['BIRADS 1', 'BIRADS 3', 'BIRADS 4', 'BIRADS 5']
         print(
             classification_report(y.cpu().numpy(), preds.cpu().numpy(), 
-                                  zero_division=0)
+                                  zero_division=0, target_names=labels_names)
         )
         self.confusion_matrix_predict(preds, y)
-        _fig, _ax = self.confusion_matrix_predict.plot()
+        _fig, _ax = self.confusion_matrix_predict.plot(labels=labels_names)
+        plt.title('Predict confusion matrix')
         plt.show()
         self.confusion_matrix_predict.reset()
     
@@ -217,6 +241,7 @@ class Swin(Classifier):
             version (int, optional): Version of the model. Defaults to 1.
         """
         self.version = version
+        self.name = f'Swin_{version}'
         super().__init__(
             num_classes=num_classes,
             lr=lr,
@@ -273,6 +298,7 @@ class ViT(Classifier):
             lr_patience=lr_patience,
             sched_milestone=sched_milestone,
         )
+        self.name = 'ViT'
 
     def set_model(self) -> nn.Module:
         """Sets the ViT transformer model.
@@ -314,6 +340,7 @@ class MaxViT(Classifier):
             lr_patience=lr_patience,
             sched_milestone=sched_milestone,
         )
+        self.name = 'MaxViT'
 
     def set_model(self) -> nn.Module:
         """Sets the MaxViT transformer model.
@@ -355,6 +382,7 @@ class RegNety16(Classifier):
             lr_patience=lr_patience,
             sched_milestone=sched_milestone,
         )
+        self.name = 'RegNety16'
 
     def set_model(self) -> nn.Module:
         """Sets the RegNety16 transformer model.
@@ -396,6 +424,7 @@ class ResNet101(Classifier):
             lr_patience=lr_patience,
             sched_milestone=sched_milestone,
         )
+        self.name = 'ResNet101'
 
     def set_model(self) -> nn.Module:
         """Sets the ResNet101 transformer model.
