@@ -43,29 +43,29 @@ class VinDrPatchesData(L.LightningDataModule):
             df, self.hparams.val_test_percents, self.hparams.split_seed
         )
         names = ('train', 'val', 'test')
-        Path('./Reproducibility_files').mkdir(exist_ok=True)
+        Path('./Reproducibility').mkdir(exist_ok=True)
         for i, split in enumerate(splits):
-            split.to_csv(f'./Reproducibility_files/{names[i]}_patches.csv', 
+            split.to_csv(f'./Reproducibility/{names[i]}_patches.csv', 
                          index=False)
             print(f'Saved {names[i]} patch split as .csv file.')
             full_size = patches_df_to_full_size_df(
                 split, self.hparams.full_size_cvs_path
             )
-            full_size.to_csv(f'./Reproducibility_files/{names[i]}_full_size.csv', 
+            full_size.to_csv(f'./Reproducibility/{names[i]}_full_size.csv', 
                              index=False)
             print(f'Saved {names[i]} full size split as .csv file.')
 
     def setup(self, stage: str) -> None:
         if stage == 'fit':
             # Getting class weights
-            df = pd.read_csv('./Reproducibility_files/train_patches.csv', 
+            df = pd.read_csv('./Reproducibility/train_patches.csv', 
                              low_memory=False)
             # Removing BIRADS == 2
             df = filter_by_BIRADS(df, 2)
             self.hparams['class_weights'] = get_class_weights(df)
 
             # Getting moments (mean, std)
-            m_path = Path('./Reproducibility_files/moments.pt')
+            m_path = Path('./Reproducibility/moments.pt')
             if m_path.exists():
                 self.hparams["moments"] = torch.load(m_path)
                 print("Mean and std of dataset imported as:", 
@@ -85,7 +85,7 @@ class VinDrPatchesData(L.LightningDataModule):
             )
 
             # Setting validation dataset
-            df_val = pd.read_csv('./Reproducibility_files/val_patches.csv', 
+            df_val = pd.read_csv('./Reproducibility/val_patches.csv', 
                                 low_memory=False)
             df_val = filter_by_BIRADS(df_val, 2)
             self.val_ds = Data(
@@ -95,7 +95,7 @@ class VinDrPatchesData(L.LightningDataModule):
             )
         
         if stage == 'test':
-            df = pd.read_csv('./Reproducibility_files/test_patches.csv', 
+            df = pd.read_csv('./Reproducibility/test_patches.csv', 
                              low_memory=False)
             self.test_ds = Data(
                 df,
