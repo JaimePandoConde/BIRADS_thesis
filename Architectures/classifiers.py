@@ -76,6 +76,9 @@ class Classifier(L.LightningModule):
         optimizer = torch.optim.AdamW(params=self.parameters(), 
                                       lr=self.hparams.lr,
                                       weight_decay=self.hparams.weight_decay)
+        self.scheduler_warmup = torch.optim.lr_scheduler.LinearLR(optimizer,
+            start_factor=0.01,
+            total_iters=10)
         self.scheduler_cos = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer,
             T_max=self.hparams.sched_milestone,
             eta_min=self.hparams.lr*1e-3)
@@ -88,7 +91,9 @@ class Classifier(L.LightningModule):
 
     def lr_scheduler_step(self, scheduler, optimizer_idx, metric):
         # Switch behavior based on the current epoch
-        if self.current_epoch < self.hparams.sched_milestone:
+        if self.current_epoch < 10:
+            self.scheduler_warmup.step()
+        elif 10 < self.current_epoch < 10 + self.hparams.sched_milestone:
             self.scheduler_cos.step()
         else:
             # Fetch the val_loss logged in validation_step
@@ -115,6 +120,13 @@ class Classifier(L.LightningModule):
         paired_vals = {"loss": loss, "acc": self.train_acc, "f1": self.train_f1}
         self.log_dict(values, prog_bar=True, on_step=True, on_epoch=True)
         self.log_dict(paired_vals, on_step=True, on_epoch=True)
+        self.log(
+            "lr",
+            self.optimizers().optimizer.param_groups[0]["lr"],
+            prog_bar=True,
+            on_epoch=True,
+            on_step=False,
+        )
         return loss
 
     def validation_step(self, batch, batch_idx):

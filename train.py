@@ -2,7 +2,11 @@ from pathlib import Path
 
 import torch
 from pytorch_lightning import Trainer, seed_everything
-from pytorch_lightning.callbacks import EarlyStopping, LearningRateMonitor, ModelCheckpoint
+from pytorch_lightning.callbacks import (
+    EarlyStopping,
+    LearningRateMonitor,
+    ModelCheckpoint,
+)
 
 from Architectures.classifiers import (
     Classifier,
@@ -36,8 +40,7 @@ if __name__ == '__main__':
     )
     # Callbacks
     early_stopper = EarlyStopping('val_acc', patience=10, mode = 'max')
-    lr_monitor = LearningRateMonitor(logging_interval='epoch')
-    trainer_callbacks = [checkpoint_callback, early_stopper, lr_monitor]
+    trainer_callbacks = [checkpoint_callback, early_stopper]
 
 
     # Training
