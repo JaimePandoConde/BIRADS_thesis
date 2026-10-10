@@ -121,8 +121,8 @@ class Classifier(L.LightningModule):
         self.log_dict(values, prog_bar=True, on_step=True, on_epoch=True)
         self.log_dict(paired_vals, on_step=True, on_epoch=True)
         self.log(
-            "lr",
-            self.optimizers().optimizer.param_groups[0]["lr"],
+            "lr(*1e3)",
+            1e3 * self.optimizers().optimizer.param_groups[0]["lr"],
             prog_bar=True,
             on_epoch=True,
             on_step=False,
