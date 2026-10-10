@@ -104,7 +104,7 @@ class VinDrPatchesData(L.LightningDataModule):
             )
         if stage == 'predict':
             df = pd.read_csv(self.hparams.predict_csv_path, low_memory=False)
-            df = df[df['BIRADS'] != 0]
+            df = df[df['BIRADS'] != 0].reset_index(drop =True)
             self.predict_ds = PatchesData(
                 df,
                 self.hparams.predict_dir,

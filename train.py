@@ -6,6 +6,7 @@ from pytorch_lightning.callbacks import (
     EarlyStopping,
     LearningRateMonitor,
     ModelCheckpoint,
+    RichProgressBar,
 )
 
 from Architectures.classifiers import (
@@ -34,13 +35,17 @@ if __name__ == '__main__':
         dirpath=saving_p,
         save_top_k=2,
         save_last=True,
-        monitor="val_acc",
-        filename= "{epoch}-{val_acc:.2f}",
+        monitor="val_f1",
+        filename= "{epoch}-{val_acc:.2f}-{val_f1:.2f}",
         mode = 'max'
     )
     # Callbacks
-    early_stopper = EarlyStopping('val_acc', patience=10, mode = 'max')
-    trainer_callbacks = [checkpoint_callback, early_stopper]
+    early_stopper = EarlyStopping('val_f1', patience=10, mode = 'max')
+    # Progress bar
+    progress_bar = RichProgressBar(
+        metrics_format=".3e"  # This forces 3 decimal places in scientific notation (e.g., 1.234e-04)
+    )
+    trainer_callbacks = [checkpoint_callback, early_stopper, progress_bar]
 
 
     # Training
