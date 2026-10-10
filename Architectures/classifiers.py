@@ -87,19 +87,33 @@ class Classifier(L.LightningModule):
             patience=self.hparams.lr_patience
         )
         print("Optimizer was set.")
-        return optimizer
+        return {
+        "optimizer": optimizer,
+        "lr_scheduler": [
+            {"scheduler": self.scheduler_warmup, "interval": "epoch"},
+            {"scheduler": self.scheduler_cos, "interval": "epoch"},
+            {
+                "scheduler": self.scheduler_plat,
+                "monitor": "val_f1",
+                "interval": "epoch",
+            },
+        ],
+    }
 
     def lr_scheduler_step(self, scheduler, optimizer_idx, metric):
-        # Switch behavior based on the current epoch
-        if self.current_epoch < 10:
-            self.scheduler_warmup.step()
-        elif 10 < self.current_epoch < 10 + self.hparams.sched_milestone:
-            self.scheduler_cos.step()
-        else:
-            # Fetch the val_loss logged in validation_step
-            val_acc = self.trainer.callback_metrics.get("val_acc")
-            if val_acc is not None:
-                self.scheduler_plat.step(val_acc)
+        if (scheduler is self.scheduler_warmup) and (self.current_epoch < 10):
+            scheduler.step()
+        elif (
+            (scheduler is self.scheduler_cos)
+            and (10 <= self.current_epoch < 10 + self.hparams.sched_milestone)
+        ):
+            scheduler.step()
+        elif (
+            (scheduler is self.scheduler_plat)
+            and (self.current_epoch >= 10 + self.hparams.sched_milestone)
+            and metric is not None
+        ):
+            scheduler.step(metric)
 
     def _shared_eval_step(self, batch, batch_idx):
         x, y = batch
