@@ -111,7 +111,7 @@ class Classifier(L.LightningModule):
                                       lr=self.hparams.lr,
                                       weight_decay=self.hparams.weight_decay)
         self.scheduler_warmup = torch.optim.lr_scheduler.LinearLR(optimizer,
-            start_factor=1e-3,
+            start_factor=0.001,
             total_iters=10)
         self.scheduler_cos = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer,
             T_max=self.hparams.sched_milestone,
