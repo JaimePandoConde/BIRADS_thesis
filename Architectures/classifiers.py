@@ -111,13 +111,13 @@ class Classifier(L.LightningModule):
                                       lr=self.hparams.lr,
                                       weight_decay=self.hparams.weight_decay)
         self.scheduler_warmup = torch.optim.lr_scheduler.LinearLR(optimizer,
-            start_factor=0.001,
+            start_factor=0.01,
             total_iters=10)
         self.scheduler_cos = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer,
             T_max=self.hparams.sched_milestone,
-            eta_min=self.hparams.lr*1e-3)
+            eta_min=self.hparams.lr*0.01)
         self.scheduler_plat = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer, mode="max", factor=2e-1, 
+            optimizer, mode="max", factor=0.2, 
             patience=self.hparams.lr_patience
         )
         self.seq = ConsecutiveScheduler(
