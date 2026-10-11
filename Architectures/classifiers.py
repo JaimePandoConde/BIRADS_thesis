@@ -77,7 +77,7 @@ class Classifier(L.LightningModule):
                                       lr=self.hparams.lr,
                                       weight_decay=self.hparams.weight_decay)
         self.scheduler_warmup = torch.optim.lr_scheduler.LinearLR(optimizer,
-            start_factor=0.01,
+            start_factor=0.05,
             total_iters=10)
         self.scheduler_cos = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer,
             T_max=self.hparams.sched_milestone,
@@ -111,7 +111,7 @@ class Classifier(L.LightningModule):
         elif (
             (scheduler is self.scheduler_plat)
             and (self.current_epoch >= 10 + self.hparams.sched_milestone)
-            and metric is not None
+            and (metric is not None)
         ):
             scheduler.step(metric)
 
