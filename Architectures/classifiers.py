@@ -19,6 +19,40 @@ from torchvision.models import (
 )
 
 
+class ConsecutiveScheduler:
+    def __init__(self, optimizer, schedulers, milestones):
+        self.optimizer = optimizer
+        self.schedulers = schedulers
+        self.milestones = milestones
+        self.current_epoch = 0
+        self.current_idx = 0
+
+    def step(self, metrics=None):
+        self.current_idx = sum(self.current_epoch >= m for m in self.milestones)
+        self.current_idx = min(self.current_idx, len(self.schedulers) - 1)
+
+        active_scheduler = self.schedulers[self.current_idx]
+        
+        if isinstance(active_scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
+            active_scheduler.step(metrics if metrics is not None else 0.0)
+        else:
+            active_scheduler.step()
+            
+        self.current_epoch += 1
+
+    def state_dict(self):
+        return {
+            "current_epoch": self.current_epoch,
+            "current_idx": self.current_idx,
+            "schedulers": [s.state_dict() for s in self.schedulers]
+        }
+
+    def load_state_dict(self, state_dict):
+        self.current_epoch = state_dict["current_epoch"]
+        self.current_idx = state_dict["current_idx"]
+        for s, s_state in zip(self.schedulers, state_dict["schedulers"]):
+            s.load_state_dict(s_state)
+
 class Classifier(L.LightningModule):
     def __init__(self,
                  num_classes: int = 5,
@@ -77,7 +111,7 @@ class Classifier(L.LightningModule):
                                       lr=self.hparams.lr,
                                       weight_decay=self.hparams.weight_decay)
         self.scheduler_warmup = torch.optim.lr_scheduler.LinearLR(optimizer,
-            start_factor=0.05,
+            start_factor=1e-3,
             total_iters=10)
         self.scheduler_cos = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer,
             T_max=self.hparams.sched_milestone,
@@ -86,34 +120,20 @@ class Classifier(L.LightningModule):
             optimizer, mode="max", factor=2e-1, 
             patience=self.hparams.lr_patience
         )
+        self.seq = ConsecutiveScheduler(
+            optimizer,
+            schedulers=[self.scheduler_warmup, self.scheduler_cos, self.scheduler_plat],
+            milestones=[10, 10 + self.hparams.sched_milestone]
+        )
         print("Optimizer was set.")
         return {
         "optimizer": optimizer,
-        "lr_scheduler": [
-            {"scheduler": self.scheduler_warmup, "interval": "epoch"},
-            {"scheduler": self.scheduler_cos, "interval": "epoch"},
-            {
-                "scheduler": self.scheduler_plat,
-                "monitor": "val_f1",
-                "interval": "epoch",
-            },
-        ],
-    }
+        "lr_scheduler": {"scheduler": self.seq, "interval": "epoch",
+                         "monitor": "val_f1"}
+        }
 
     def lr_scheduler_step(self, scheduler, metric):
-        if (scheduler is self.scheduler_warmup) and (self.current_epoch < 10):
-            scheduler.step()
-        elif (
-            (scheduler is self.scheduler_cos)
-            and (10 <= self.current_epoch < 10 + self.hparams.sched_milestone)
-        ):
-            scheduler.step()
-        elif (
-            (scheduler is self.scheduler_plat)
-            and (self.current_epoch >= 10 + self.hparams.sched_milestone)
-            and (metric is not None)
-        ):
-            scheduler.step(metric)
+        scheduler.step(metric)
 
     def _shared_eval_step(self, batch, batch_idx):
         x, y = batch
@@ -134,6 +154,8 @@ class Classifier(L.LightningModule):
         paired_vals = {"loss": loss, "acc": self.train_acc, "f1": self.train_f1}
         self.log_dict(values, prog_bar=True, on_step=True, on_epoch=True)
         self.log_dict(paired_vals, on_step=True, on_epoch=True)
+        return loss
+    def on_train_epoch_end(self) -> None:
         lr_x1000 = self.optimizers().optimizer.param_groups[0]["lr"] * 1000
         self.log(
             "lr_x1e3",
@@ -142,8 +164,6 @@ class Classifier(L.LightningModule):
             on_epoch=True,
             on_step=False,
         )
-        return loss
-
     def validation_step(self, batch, batch_idx):
         y, preds, loss = self._shared_eval_step(batch, batch_idx)
         self.validation_output.append((preds, y))
@@ -156,7 +176,6 @@ class Classifier(L.LightningModule):
         self.log_dict(paired_vals, on_step=True, on_epoch=True)
 
     def on_validation_epoch_start(self):
-        print('lr:', self.optimizers().optimizer.param_groups[0]["lr"])
         self.validation_output.clear()
         self.confusion_matrix_validation.reset()
 
