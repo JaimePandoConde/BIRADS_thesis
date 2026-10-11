@@ -100,7 +100,7 @@ class Classifier(L.LightningModule):
         ],
     }
 
-    def lr_scheduler_step(self, scheduler, optimizer_idx, metric):
+    def lr_scheduler_step(self, scheduler, metric):
         if (scheduler is self.scheduler_warmup) and (self.current_epoch < 10):
             scheduler.step()
         elif (
@@ -134,9 +134,10 @@ class Classifier(L.LightningModule):
         paired_vals = {"loss": loss, "acc": self.train_acc, "f1": self.train_f1}
         self.log_dict(values, prog_bar=True, on_step=True, on_epoch=True)
         self.log_dict(paired_vals, on_step=True, on_epoch=True)
+        lr_x1000 = self.optimizers().optimizer.param_groups[0]["lr"] * 1000
         self.log(
-            "lr(*1e3)",
-            1e3 * self.optimizers().optimizer.param_groups[0]["lr"],
+            "lr_x1e3",
+            lr_x1000,
             prog_bar=True,
             on_epoch=True,
             on_step=False,
@@ -155,6 +156,7 @@ class Classifier(L.LightningModule):
         self.log_dict(paired_vals, on_step=True, on_epoch=True)
 
     def on_validation_epoch_start(self):
+        print('lr:', self.optimizers().optimizer.param_groups[0]["lr"])
         self.validation_output.clear()
         self.confusion_matrix_validation.reset()
 

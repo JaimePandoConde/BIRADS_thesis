@@ -41,11 +41,7 @@ if __name__ == '__main__':
     )
     # Callbacks
     early_stopper = EarlyStopping('val_f1', patience=10, mode = 'max')
-    # Progress bar
-    progress_bar = RichProgressBar(
-        metrics_format=".3e"  # This forces 3 decimal places in scientific notation (e.g., 1.234e-04)
-    )
-    trainer_callbacks = [checkpoint_callback, early_stopper, progress_bar]
+    trainer_callbacks = [checkpoint_callback, early_stopper]
 
 
     # Training
