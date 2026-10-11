@@ -155,7 +155,7 @@ class Classifier(L.LightningModule):
         self.log_dict(values, prog_bar=True, on_step=True, on_epoch=True)
         self.log_dict(paired_vals, on_step=True, on_epoch=True)
         return loss
-    def on_train_epoch_end(self) -> None:
+    def on_train_epoch_start(self) -> None:
         lr_x1000 = self.optimizers().optimizer.param_groups[0]["lr"] * 1000
         self.log(
             "lr_x1e3",
