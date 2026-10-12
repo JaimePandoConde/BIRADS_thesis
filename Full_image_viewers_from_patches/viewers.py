@@ -193,7 +193,7 @@ class ImageViewer:
         results = self.ds[idx]
         assert len(results) > 2
         patches, label, (ori_hight, ori_width) = results
-        if self.denomalization_moments:
+        if isinstance(self.denomalization_moments, torch.Tensor):
             mean = self.denomalization_moments[0]
             std = self.denomalization_moments[1]
             patches = ((patches * std) + mean).clamp(0.,1.)
@@ -231,7 +231,7 @@ class ImageViewer:
         results = self.ds[idx]
         assert len(results) > 2
         patches, label, (ori_hight, ori_width) = results
-        if self.denomalization_moments:
+        if isinstance(self.denomalization_moments, torch.Tensor):
             mean = self.denomalization_moments[0]
             std = self.denomalization_moments[1]
             patches = ((patches * std) + mean).clamp(0.,1.)
