@@ -60,7 +60,7 @@ if __name__ == '__main__':
         split_seed=seed
     )
     trainer.fit(model, mammograms)
-    trainer.test(model, mammograms)
+    trainer.test(model, mammograms, ckpt_path='best')
 
 # from pytorch_lightning.cli import LightningCLI
 

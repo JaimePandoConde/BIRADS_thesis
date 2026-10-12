@@ -234,8 +234,7 @@ class Classifier(L.LightningModule):
         self.predict_output.clear()
         labels_names = ['BIRADS 1', 'BIRADS 3', 'BIRADS 4', 'BIRADS 5']
         print(
-            classification_report(y.cpu().numpy(), preds.cpu().numpy(), 
-                                  labels=labels_names,
+            classification_report(y.cpu().numpy(), preds.cpu().numpy(),
                                   zero_division=0, target_names=labels_names)
         )
         self.confusion_matrix_predict(preds, y)
