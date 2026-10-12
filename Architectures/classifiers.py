@@ -231,7 +231,6 @@ class Classifier(L.LightningModule):
 
     def on_predict_end(self):
         preds, y = self.full_size_predict()
-        self.predict_output.clear()
         labels_names = ['BIRADS 1', 'BIRADS 3', 'BIRADS 4', 'BIRADS 5']
         print(
             classification_report(y.cpu().numpy(), preds.cpu().numpy(),
@@ -241,7 +240,6 @@ class Classifier(L.LightningModule):
         _fig, _ax = self.confusion_matrix_predict.plot(labels=labels_names)
         plt.title('Predict confusion matrix')
         plt.show()
-        self.confusion_matrix_predict.reset()
     
 class Swin(Classifier):
     def __init__(
