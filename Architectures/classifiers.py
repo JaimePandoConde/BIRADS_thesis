@@ -18,40 +18,8 @@ from torchvision.models import (
     vit_b_16,
 )
 
+from Utils.schedulers import ConsecutiveScheduler
 
-class ConsecutiveScheduler:
-    def __init__(self, optimizer, schedulers, milestones):
-        self.optimizer = optimizer
-        self.schedulers = schedulers
-        self.milestones = milestones
-        self.current_epoch = 0
-        self.current_idx = 0
-
-    def step(self, metrics=None):
-        self.current_idx = sum(self.current_epoch >= m for m in self.milestones)
-        self.current_idx = min(self.current_idx, len(self.schedulers) - 1)
-
-        active_scheduler = self.schedulers[self.current_idx]
-        
-        if isinstance(active_scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
-            active_scheduler.step(metrics if metrics is not None else 0.0)
-        else:
-            active_scheduler.step()
-            
-        self.current_epoch += 1
-
-    def state_dict(self):
-        return {
-            "current_epoch": self.current_epoch,
-            "current_idx": self.current_idx,
-            "schedulers": [s.state_dict() for s in self.schedulers]
-        }
-
-    def load_state_dict(self, state_dict):
-        self.current_epoch = state_dict["current_epoch"]
-        self.current_idx = state_dict["current_idx"]
-        for s, s_state in zip(self.schedulers, state_dict["schedulers"]):
-            s.load_state_dict(s_state)
 
 class Classifier(L.LightningModule):
     def __init__(self,
@@ -115,7 +83,7 @@ class Classifier(L.LightningModule):
             total_iters=10)
         self.scheduler_cos = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer,
             T_max=self.hparams.sched_milestone,
-            eta_min=self.hparams.lr*0.01)
+            eta_min=self.hparams.lr*0.1)
         self.scheduler_plat = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer, mode="max", factor=0.2, 
             patience=self.hparams.lr_patience
@@ -155,7 +123,7 @@ class Classifier(L.LightningModule):
         self.log_dict(values, prog_bar=True, on_step=True, on_epoch=True)
         self.log_dict(paired_vals, on_step=True, on_epoch=True)
         return loss
-    def on_train_epoch_start(self) -> None:
+    def on_train_epoch_end(self) -> None:
         lr_x1000 = self.optimizers().optimizer.param_groups[0]["lr"] * 1000
         self.log(
             "lr_x1e3",
@@ -234,8 +202,10 @@ class Classifier(L.LightningModule):
         plt.show()
 
     def full_size_predict(self):
-        full_size_preds = torch.zeros(len(self.predict_output), dtype=torch.long)
-        labels = torch.zeros(len(self.predict_output), dtype=torch.long)
+        full_size_preds = torch.zeros(
+            len(self.predict_output), dtype=torch.long, device=self.device
+        )
+        labels = torch.zeros_like(full_size_preds)
         for i, (probs, label) in enumerate(self.predict_output):
             # Conditional classification by higher BIRADS severity in image
             preds = probs.argmax(dim = -1).view(-1)
@@ -245,8 +215,14 @@ class Classifier(L.LightningModule):
                 full_size_preds[i] = 2
             elif 2 in preds:
                 full_size_preds[i] = 1
+            labels[i] = torch.as_tensor(label, 
+                                        device=self.device) - 1
         return full_size_preds, labels
 
+
+    def on_predict_start(self):
+        self.predict_output.clear()
+        self.confusion_matrix_predict.reset()
 
     def predict_step(self, batch, batch_idx, dataloader_idx=0):
         x, y, _padding = batch
@@ -255,9 +231,11 @@ class Classifier(L.LightningModule):
 
     def on_predict_end(self):
         preds, y = self.full_size_predict()
+        self.predict_output.clear()
         labels_names = ['BIRADS 1', 'BIRADS 3', 'BIRADS 4', 'BIRADS 5']
         print(
             classification_report(y.cpu().numpy(), preds.cpu().numpy(), 
+                                  labels=labels_names,
                                   zero_division=0, target_names=labels_names)
         )
         self.confusion_matrix_predict(preds, y)
