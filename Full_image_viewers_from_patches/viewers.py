@@ -194,8 +194,8 @@ class ImageViewer:
         assert len(results) > 2
         patches, label, (ori_hight, ori_width) = results
         if isinstance(self.denomalization_moments, torch.Tensor):
-            mean = self.denomalization_moments[0]
-            std = self.denomalization_moments[1]
+            mean = self.denomalization_moments[0][0]
+            std = self.denomalization_moments[1][0]
             patches = ((patches * std) + mean).clamp(0.,1.)
         patches_copy = patches.clone().detach()
         ori_img = self.image_reconstuct(patches, ori_hight, ori_width)
@@ -232,8 +232,8 @@ class ImageViewer:
         assert len(results) > 2
         patches, label, (ori_hight, ori_width) = results
         if isinstance(self.denomalization_moments, torch.Tensor):
-            mean = self.denomalization_moments[0]
-            std = self.denomalization_moments[1]
+            mean = self.denomalization_moments[0][0]
+            std = self.denomalization_moments[1][0]
             patches = ((patches * std) + mean).clamp(0.,1.)
         to_save_patches = patches.clone()
         # Marking and reconstructing image
