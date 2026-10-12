@@ -22,6 +22,7 @@ class ImageViewer:
         ds: PatchesData | None = None,
         patch_size: int = 448,
         patch_step: int = 112,
+        denomalization_moments: torch.Tensor | None = None
     ) -> None:
         """Initialize an image viewer for reconstructing images from patches.
 
@@ -37,6 +38,7 @@ class ImageViewer:
             patch_step (int, optional): Distance between consecutive patch \
                 positions.
                 Defaults to 112.
+            denomalization_moments (torch.Tensor, optional): Mean and Std to remap pixel values to [0,1]
         """
         if ds:
             self.ds = ds
@@ -48,6 +50,7 @@ class ImageViewer:
         self.predictions_outputs = predictions_outputs
         self.patch_size = patch_size
         self.patch_step = patch_step
+        self.denomalization_moments = denomalization_moments
 
     def image_reconstuct(
         self,
@@ -190,6 +193,10 @@ class ImageViewer:
         results = self.ds[idx]
         assert len(results) > 2
         patches, label, (ori_hight, ori_width) = results
+        if self.denomalization_moments:
+            mean = self.denomalization_moments[0]
+            std = self.denomalization_moments[1]
+            patches = ((patches * std) + mean).clamp(0.,1.)
         patches_copy = patches.clone().detach()
         ori_img = self.image_reconstuct(patches, ori_hight, ori_width)
         _ = self.mark_patches(patches, idx)
@@ -224,6 +231,10 @@ class ImageViewer:
         results = self.ds[idx]
         assert len(results) > 2
         patches, label, (ori_hight, ori_width) = results
+        if self.denomalization_moments:
+            mean = self.denomalization_moments[0]
+            std = self.denomalization_moments[1]
+            patches = ((patches * std) + mean).clamp(0.,1.)
         to_save_patches = patches.clone()
         # Marking and reconstructing image
         ori_img = self.image_reconstuct(patches, ori_hight, ori_width)
