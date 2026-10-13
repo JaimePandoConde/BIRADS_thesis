@@ -9,6 +9,7 @@ from tqdm import tqdm
 
 from Datasets.pytorch_dataset_and_transforms import Data, PatchesData
 from Utils.data_functions import (
+    filter_asymetries,
     filter_by_BIRADS,
     get_class_weights,
     moments_calculation,
@@ -60,8 +61,9 @@ class VinDrPatchesData(L.LightningDataModule):
             # Getting class weights
             df = pd.read_csv('./Reproducibility/train_patches.csv', 
                              low_memory=False)
-            # Removing BIRADS == 2
+            # Removing BIRADS == 2 and Asymetries findings
             df = filter_by_BIRADS(df, 2)
+            df = filter_asymetries(df)
             self.hparams['class_weights'] = get_class_weights(df)
 
             # Getting moments (mean, std)

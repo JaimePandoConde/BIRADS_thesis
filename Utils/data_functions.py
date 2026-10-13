@@ -54,12 +54,12 @@ def get_class_weights(df: pd.DataFrame) -> np.ndarray:
     print('Weights were got as:', w.to_list())
     return w.to_numpy()
 
-def filter_df(df: pd.DataFrame):
+def filter_df(df: pd.DataFrame, col_name: str = 'BIRADS'):
     #Getting one index per each 10 patch set
     idx = range(int(df.shape[0]/10))
     idx = np.array(idx)*10
-    birads = df.loc[idx, 'BIRADS'].reset_index(drop = True)
-    return pd.DataFrame({'idx': idx, 'BIRADS': birads})
+    col = df.loc[idx, col_name].reset_index(drop = True)
+    return pd.DataFrame({'idx': idx, col_name: col})
 
 def split_df(df: pd.DataFrame, val_test_percents = (0.04, 0.02),
              seed: int = 42):
@@ -110,11 +110,33 @@ def patches_df_to_full_size_df(patches_df: pd.DataFrame,
         drop=True
     )
 
-def filter_by_BIRADS(df, birads: int = -1):
+def filter_by_BIRADS(df, birads:int = -1):
     # Removing BIRADS == birads
+    if birads == -1:
+        return df[df['BIRADS'] != -1].reset_index(drop=True)
     filtered = filter_df(df) # Getting one index per each 10 in patches
     filtered = filtered[filtered['BIRADS'] != birads]
     # Recovering all idxs
     filtered_idx = idx_to_patches_idx(filtered["idx"].to_numpy())
     return df.iloc[filtered_idx,:].reset_index(drop=True)
 
+def filter_asymetries(df):
+    # Removing asymetries
+    filtered = filter_df(df, 'finding_categories') # Getting one index per each 10 in patches
+    filtered = filtered[~ filtered['finding_categories'].str.contains("Asymmetry")]
+    # Recovering all idxs
+    filtered_idx = idx_to_patches_idx(filtered["idx"].to_numpy())
+    return df.iloc[filtered_idx,:].reset_index(drop=True)
+
+if __name__ == '__main__':
+    df = pd.read_csv(r"C:\Users\Jimmy\Documents\GitHub\Thesis\Dataset\CSV_Files\VinDr_mammo_new_patches.csv", low_memory=False)
+    print(df.value_counts('BIRADS', sort=True, ascending = True))
+    df = filter_by_BIRADS(df, 2)
+    df2 = filter_by_BIRADS(df)
+
+    print(df2.value_counts('BIRADS', ascending = True))
+    print(df.value_counts('finding_categories', ascending = True))
+    df3 = filter_asymetries(df)
+    print(df3.value_counts('finding_categories', ascending = True))
+    print(df3.head(100))
+    print('Done')
