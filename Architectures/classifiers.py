@@ -10,6 +10,9 @@ from torchmetrics.classification import (
     MulticlassF1Score,
 )
 from torchvision.models import (
+    RegNet_Y_16GF_Weights,
+    ResNet101_Weights,
+    ViT_B_16_Weights,
     maxvit_t,
     regnet_y_16gf,
     resnet101,
@@ -283,9 +286,9 @@ class Swin(Classifier):
         """
         # Changing classification output to num_classes labels
         if self.version == 1:
-            model = swin_b()
+            model = swin_b(weights = 'IMAGENET1K_V1')
         elif self.version == 2:
-            model = swin_v2_b()
+            model = swin_v2_b(weights='IMAGENET1K_V1')
         else:
             raise ValueError("Invalid version specified. Use 1 or 2.")
         model.head = nn.Linear(
@@ -329,7 +332,7 @@ class ViT(Classifier):
             nn.Module: The initialized model.
         """
         # Changing classification output to num_classes labels
-        model = vit_b_16()
+        model = vit_b_16(weights =  ViT_B_16_Weights.IMAGENET1K_SWAG_E2E_V1)
         model.heads[0] = nn.Linear(
             in_features=768, out_features=self.hparams.num_classes,
             bias=True)
@@ -371,7 +374,7 @@ class MaxViT(Classifier):
             nn.Module: The initialized model.
         """
         # Changing classification output to num_classes labels
-        model = maxvit_t()
+        model = maxvit_t(weights='IMAGENET1K_V1')
         model.classifier[-1] = nn.Linear(
             in_features=512, out_features=self.hparams.num_classes,
             bias=True)
@@ -413,7 +416,7 @@ class RegNety16(Classifier):
             nn.Module: The initialized model.
         """
         # Changing classification output to num_classes labels
-        model = regnet_y_16gf()
+        model = regnet_y_16gf(weights = RegNet_Y_16GF_Weights.IMAGENET1K_SWAG_E2E_V1)
         model.fc = nn.Linear(
             in_features=3024, out_features=self.hparams.num_classes,
             bias=True)
@@ -455,7 +458,7 @@ class ResNet101(Classifier):
             nn.Module: The initialized model.
         """
         # Changing classification output to num_classes labels
-        model = resnet101()
+        model = resnet101(ResNet101_Weights.IMAGENET1K_V2)
         model.fc = nn.Linear(
             in_features=2048, out_features=self.hparams.num_classes,
             bias=True)
