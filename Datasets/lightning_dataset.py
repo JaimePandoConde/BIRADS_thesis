@@ -46,6 +46,10 @@ class VinDrPatchesData(L.LightningDataModule):
         names = ('train', 'val', 'test')
         Path('./Reproducibility').mkdir(exist_ok=True)
         for i, split in enumerate(splits):
+            # Removing BIRADS == 2 and Asymetries findings
+            split = filter_by_BIRADS(split, 2)
+            split = filter_asymetries(split)
+            # Saving
             split.to_csv(f'./Reproducibility/{names[i]}_patches.csv', 
                          index=False)
             print(f'Saved {names[i]} patch split as .csv file.')
@@ -61,9 +65,7 @@ class VinDrPatchesData(L.LightningDataModule):
             # Getting class weights
             df = pd.read_csv('./Reproducibility/train_patches.csv', 
                              low_memory=False)
-            # Removing BIRADS == 2 and Asymetries findings
-            df = filter_by_BIRADS(df, 2)
-            df = filter_asymetries(df)
+
             self.hparams['class_weights'] = get_class_weights(df)
 
             # Getting moments (mean, std)
@@ -89,7 +91,6 @@ class VinDrPatchesData(L.LightningDataModule):
             # Setting validation dataset
             df_val = pd.read_csv('./Reproducibility/val_patches.csv', 
                                 low_memory=False)
-            df_val = filter_by_BIRADS(df_val, 2)
             self.val_ds = Data(
                 df_val,
                 self.hparams.patches_dir,
