@@ -332,10 +332,8 @@ class ViT(Classifier):
             nn.Module: The initialized model.
         """
         # Changing classification output to num_classes labels
-        model = vit_b_16(weights =  ViT_B_16_Weights.IMAGENET1K_SWAG_E2E_V1)
-        model.heads[0] = nn.Linear(
-            in_features=768, out_features=self.hparams.num_classes,
-            bias=True)
+        model = vit_b_16(image_size = 448, 
+                         num_classes = self.hparams.num_classes)
         print("ViT transformer model was set")
         return model
     
@@ -466,5 +464,6 @@ class ResNet101(Classifier):
         return model
 
 if __name__ == '__main__':
-    model = Swin()
+    model = ViT()
+    print(model.model)
     
