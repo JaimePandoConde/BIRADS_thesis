@@ -372,10 +372,8 @@ class MaxViT(Classifier):
             nn.Module: The initialized model.
         """
         # Changing classification output to num_classes labels
-        model = maxvit_t(weights='IMAGENET1K_V1')
-        model.classifier[-1] = nn.Linear(
-            in_features=512, out_features=self.hparams.num_classes,
-            bias=True)
+        model = maxvit_t(input_size = (448,448),
+                         num_classes = self.hparams.num_classes)
         print("MaxViT transformer model was set")
         return model
     
@@ -464,6 +462,6 @@ class ResNet101(Classifier):
         return model
 
 if __name__ == '__main__':
-    model = ViT()
+    model = MaxViT()
     print(model.model)
     
