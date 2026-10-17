@@ -166,8 +166,161 @@ class VinDrPatchesData(L.LightningDataModule):
             collate_fn = lambda batch: batch[0],
             num_workers=0
         )
-                    
 
+class VinDrData(L.LightningDataModule):                    
+    def __init__(
+        self,
+        full_size_cvs_path: str,
+        predict_csv_path: str,
+        full_size_dir: dict,
+        predict_dir: dict,
+        batch_size: int = 6,
+        patch_size: int = 448,
+        patch_step: int = 112,
+        label_map: dict | None = None,
+        predict_label_map: dict | None = None,
+        predict_column_name: str = 'BIRADS'
+    ):
+        super().__init__()
+        self.save_hyperparameters()
+    def prepare_data(self) -> None:
+        if self.hparams.label_map is None:
+            self.hparams["label_map"] = {
+                "BIRADS 1": 0,
+                "BIRADS 3": 1,
+                "BIRADS 4": 2,
+                "BIRADS 5": 3,
+            }
+        if self.hparams.predict_label_map is None:
+            self.hparams["label_map"] = {1: 0, 3: 1, 4: 2, 5: 3}
+
+    def setup(self, stage: str) -> None:
+        if stage == 'fit':
+            # Getting class weights
+            df = pd.read_csv('./Reproducibility/train_full_size.csv', 
+                             low_memory=False)
+            self.hparams["class_weights"] = get_class_weights(
+                df,
+                "breast_birads",
+                mapping=self.hparams.label_map,
+            )
+    
+            # Getting moments (mean, std)
+            m_path = Path('./Reproducibility/moments.pt')
+            if m_path.exists():
+                self.hparams["moments"] = torch.load(m_path)
+                print("Mean and std of dataset imported as:", 
+                      self.hparams["moments"])
+            else:
+                raise FileNotFoundError(f'Moments file not found at: {m_path}')
+    
+            # Setting training dataset
+            self.train_ds = PatchesData(
+                df,
+                self.hparams.full_size_dir,
+                moments=self.hparams.moments,
+                transforms=True,
+                label_map=self.hparams.label_map,
+                patch_size = self.hparams.patch_size,
+                patch_step = self.hparams.patch_step,
+                column_name = 'breast_birads',
+                fix_size=True
+            )
+    
+            # Setting validation dataset
+            df_val = pd.read_csv('./Reproducibility/val_full_size.csv', 
+                                low_memory=False)
+            self.val_ds = PatchesData(
+                df_val,
+                self.hparams.full_size_dir,
+                moments=self.hparams.moments,
+                transforms=False,
+                label_map=self.hparams.label_map,
+                patch_size = self.hparams.patch_size,
+                patch_step = self.hparams.patch_step,
+                column_name = 'breast_birads',
+                fix_size=True
+            )
+    
+        if stage == 'test':
+            df = pd.read_csv('./Reproducibility/test_full_size.csv', 
+                             low_memory=False)
+            self.test_ds = PatchesData(
+                df,
+                self.hparams.full_size_dir,
+                moments=self.hparams.moments,
+                transforms=False,
+                label_map=self.hparams.label_map,
+                patch_size = self.hparams.patch_size,
+                patch_step = self.hparams.patch_step,
+                column_name = 'breast_birads',
+                fix_size=True
+            )
+        if stage == 'predict':
+            df = pd.read_csv(self.hparams.predict_csv_path, low_memory=False)
+            df = df[df[self.hparams.predict_column_name] != 0].reset_index(drop=True)
+            self.predict_ds = PatchesData(
+                df,
+                self.hparams.full_size_dir,
+                moments=self.hparams.moments,
+                transforms=False,
+                label_map=self.hparams.predict_label_map,
+                patch_size = self.hparams.patch_size,
+                patch_step = self.hparams.patch_step,
+                column_name = self.hparams.predict_column_name,
+                fix_size=True,
+                viewing=True
+            )
+    
+    def train_dataloader(self) -> Any:
+        # Weighted random sampler to account for classes imbalance
+        labels = [
+            self.train_ds[i][1]
+            for i in tqdm(
+                range(len(self.train_ds)),
+                desc="Getting weighted random sampler labels",
+            )
+        ]
+        sampler_weights = self.hparams.class_weights[labels]
+        sampler = WeightedRandomSampler(
+                weights=sampler_weights,
+                num_samples=len(sampler_weights),
+                replacement=True # True = oversampling is allowed
+            )
+        return DataLoader(
+            self.train_ds,
+            self.hparams.batch_size,
+            sampler=sampler,
+            num_workers=4,
+            prefetch_factor=2,
+            persistent_workers=True,
+            pin_memory=True,
+        )
+    
+    def val_dataloader(self) -> Any:
+        return DataLoader(
+            self.val_ds,
+            self.hparams.batch_size,
+            num_workers=4,
+            prefetch_factor=2,
+            persistent_workers=True,
+            pin_memory=True
+        )
+    def test_dataloader(self) -> Any:
+        return DataLoader(
+            self.test_ds,
+            self.hparams.batch_size,
+            num_workers=4,
+            prefetch_factor=2,
+        )
+    
+    def predict_dataloader(self) -> Any:
+        return DataLoader(
+            self.predict_ds,
+            batch_size=self.hparams.batch_size,
+            num_workers=4,
+            prefetch_factor=2
+        )
 if __name__ == '__main__':
     data = VinDrPatchesData('../Dataset/CSV_Files/VinDr_mammo_new_patches.csv',
                             '../Dataset/CSV_Files/VinDr-Mammo_new.csv',

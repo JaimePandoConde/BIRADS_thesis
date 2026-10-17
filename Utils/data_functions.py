@@ -37,18 +37,25 @@ def moments_calculation(
     return torch.stack((m, std))
 
 
-def get_class_weights(df: pd.DataFrame) -> np.ndarray:
+def get_class_weights(
+    df: pd.DataFrame, column_name: str = "BIRADS", mapping: dict | None = None
+) -> np.ndarray:
     """Calculates the class weights for a given DataFrame.
 
     Args:
         df (pd.DataFrame): The DataFrame containing the class labels.
+        column_name (str, optional): DataFrame column name to index for labels.
+        mapping (dict | None, optional): DataFrame labels mapping. Defaults to \
+        {-1: 0, 1: 1, 3: 2, 4: 3, 5: 4}.
 
     Returns:
         np.ndarray: The calculated class weights.
     """
-    counts = df['BIRADS'].value_counts()
+    if mapping is None:
+        mapping = {-1: 0, 1: 1, 3: 2, 4: 3, 5: 4}
+    counts = df[column_name].value_counts()
     # Original labels to model codification labels 
-    counts.index = counts.index.map({-1: 0, 1: 1, 3: 2, 4: 3, 5: 4})
+    counts.index = counts.index.map(mapping)
     counts.sort_index(ascending=True, inplace=True)
     w = ((1/counts) / (1/counts).sum())
     print('Weights were got as:', w.to_list())

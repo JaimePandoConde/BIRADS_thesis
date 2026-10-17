@@ -72,13 +72,14 @@ class Data(Dataset):
         self,
         img_df: pd.DataFrame,
         imgs_dirs: dict[str, str],
-        label_map: dict[int, int] | None = None,
+        label_map: dict[int | str, int] | None = None,
         read_function: Callable[..., object] = decode_image,
         read_mode: str = "RGB",
         return_idx: bool = False,
         target_size: tuple[int, int] | None = None,
         moments: torch.Tensor | None = None,
         transforms: bool= False,
+        column_name: str = "BIRADS",
     ) -> None:
         """Dataset initialization function
 
@@ -86,7 +87,7 @@ class Data(Dataset):
             img_df (pd.DataFrame): images dataframe.
             imgs_dirs (dict[str, str]): dictionary with dataset name and \
             directory.
-            label_map (dict[int, int] | None, optional): dictionary with \
+            label_map (dict[int | str, int] | None, optional): dictionary with \
             relabeling for sequential classes. Defaults to None, so labels \
             are remapped to {-1: 0, 1: 1, 2: 2, 3: 2, 4: 3, 5: 4}.
             read_function (Callable[..., object], optional): image reading \
@@ -100,6 +101,8 @@ class Data(Dataset):
             means and stds. Defaults to None.
             transforms (bool, optional): whether to flip, rotate, color jitter \
             and gamma correct the image. Defaults to False.
+            column_name (str, optional): DataFrame column name for label. \
+            Defaults to "BIRADS".
         """        
         self.df = img_df
         self.img_dirs = imgs_dirs
@@ -109,6 +112,7 @@ class Data(Dataset):
         self.return_idx = return_idx
         transforms_lst:list[v2.Transform] = [v2.ToDtype(dtype=torch.float32, 
                                                         scale=True)]
+        self.column_name = column_name
         if target_size:
             transforms_lst.append(
                 v2.Resize(target_size,
@@ -157,7 +161,7 @@ class Data(Dataset):
         img_path = os.path.join(
             self.img_dirs[source], self.df.at[idx, "preprocessed_image_path"]
         ).replace("\\", "/")
-        label = self.label_map[self.df.at[idx, "BIRADS"]]
+        label = self.label_map[self.df.at[idx, self.column_name]]
         img = self.read_function(img_path)
         # Scaling 0-1, converting to float32, and other transformations
         img = self.transforms(img)
@@ -172,7 +176,7 @@ class PatchesData(Data):
         self,
         img_df: pd.DataFrame,
         imgs_dirs: dict[str, str],
-        label_map: dict[int, int] | None = None,
+        label_map: dict[int | str, int] | None = None,
         viewing: bool = False,
         patch_size: int = 448,
         patch_step: int = 112,
@@ -181,6 +185,9 @@ class PatchesData(Data):
         target_size: tuple[int, int] | None = None,
         moments: torch.Tensor | None = None,
         transforms: bool = False,
+        column_name: str = 'BIRADS',
+        fix_size: bool= False,
+
     ) -> None:
         """Dataset class that splits images into patches.
 
@@ -188,7 +195,7 @@ class PatchesData(Data):
             img_df (pd.DataFrame): images dataframe.
             imgs_dirs (dict[str, str]): dictionary with dataset name and \
             directory.
-            label_map (dict[int, int] | None, optional): dictionary with \
+            label_map (dict[int | str, int] | None, optional): dictionary with \
             relabeling for sequential classes. Defaults to None, so labels are \
             remapped to {-1: 0, 1: 1, 2: 2, 3: 2, 4: 3, 5: 4}.
             viewing (bool): whether using dataset to reconstruct and view full \
@@ -207,6 +214,9 @@ class PatchesData(Data):
             means and stds. Defaults to None.
             transforms (bool, optional): whether to flip, rotate, color jitter \
             and gamma correct the image. Defaults to False.
+            column_name (str, optional): DataFrame column name for label. \
+            Defaults to "BIRADS".
+            fix_size (bool, optional): Whether to pad image to 
         """
         super().__init__(
             img_df,
@@ -218,10 +228,12 @@ class PatchesData(Data):
             target_size=target_size,
             moments=moments,
             transforms=transforms,
+            column_name=column_name
         )
         self.viewing = viewing
         self.patch_size = patch_size
         self.patch_step = patch_step
+        self.fix_size = fix_size
         
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, int] | \
         tuple[torch.Tensor, int, tuple[int, int]]:
@@ -237,8 +249,12 @@ class PatchesData(Data):
         """
         img, label = super().__getitem__(idx)
         _ , H, W = img.shape
-        pad_w = self.patch_step - ((W - self.patch_size) % self.patch_step)
-        pad_h = self.patch_step - ((H - self.patch_size) % self.patch_step)
+        if self.fix_size:
+            pad_w = 3920 - W
+            pad_h = 3920 - H
+        else:
+            pad_w = self.patch_step - ((W - self.patch_size) % self.patch_step)
+            pad_h = self.patch_step - ((H - self.patch_size) % self.patch_step)
         pad=(pad_w//2, pad_w - pad_w//2, pad_h//2, pad_h - pad_h//2)
         img = torch.nn.functional.pad(input=img, pad = pad,
                                       mode='constant', value=0)
@@ -257,6 +273,7 @@ class PatchesData(Data):
             if not self.viewing
             else (patches, label, (H + pad_h, W + pad_w))
         )
+
 
 
 if __name__ == '__main__':
