@@ -465,25 +465,33 @@ class ResNet101(Classifier):
 class HeadMLP(nn.Module):
     def __init__(
         self, backbone: torch.Module, 
-        num_patches: int = 961, batch_size: int = 150
+        patches_per_img: int = 961,
     ):
         super().__init__()
         self.backbone = backbone
-        self.num_patches = num_patches
-        self.batch_size = batch_size
+        self.patches_per_img = patches_per_img
         last_layer = list(backbone.named_modules())[-1]
         self.out_features = last_layer[1].in_features
         self.backbone.set_submodule(last_layer[0], nn.Identity())
-        self.mlp = torchvision.ops.MLP(self.out_features * self.num_patches, [512, 512],
-                                       norm_layer=nn.LayerNorm,
-                                       activation_layer=nn.GELU,
-                                       dropout=0.1)
+        # Freezing backbone
+        for param in self.backbone.parameters():
+            param.requires_grad = False
+        # Adding classification MLP and Head
+        self.mlp = torchvision.ops.MLP(
+            self.out_features * self.patches_per_img,
+            [512, 512],
+            norm_layer=nn.LayerNorm,
+            activation_layer=nn.GELU,
+            dropout=0.1,
+        )
         self.head = nn.Linear(512, 4)
-        
+
     def forward(self, x: torch.Tensor):
-        reshaped_x = x.view(-1, 448, 448)
-        features = self.backbone(reshaped_x)
-        reshaped_features = features.view(self.batch_size, self.num_patches, -1)
+        batch_size, _, c, w, h = x.size()
+        reshaped_x = x.view(-1, c, w, h)
+        with torch.no_grad():
+            features = self.backbone(reshaped_x)
+        reshaped_features = features.view(batch_size, -1)
         y = self.mlp(reshaped_features)
         return self.head(y)
 
