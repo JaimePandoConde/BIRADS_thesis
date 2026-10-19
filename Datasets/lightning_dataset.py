@@ -209,12 +209,12 @@ class VinDrData(L.LightningDataModule):
                     ignore_index=True,
                 )
             )
-        ]
+        ].reset_index(drop = True)
         self.df_val = self.df_val[
             ~self.df_val["preprocessed_image_path"].isin(
                 self.df_test["preprocessed_image_path"]
             )
-        ]
+        ].reset_index(drop = True)
 
     def setup(self, stage: str) -> None:
         if stage == 'fit':
