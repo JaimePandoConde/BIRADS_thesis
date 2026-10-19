@@ -250,8 +250,8 @@ class PatchesData(Data):
         img, label = super().__getitem__(idx)
         _ , H, W = img.shape
         if self.fix_size:
-            pad_w = 3920 - W
-            pad_h = 3920 - H
+            pad_w = 4032 - W
+            pad_h = 4032 - H
         else:
             pad_w = self.patch_step - ((W - self.patch_size) % self.patch_step)
             pad_h = self.patch_step - ((H - self.patch_size) % self.patch_step)

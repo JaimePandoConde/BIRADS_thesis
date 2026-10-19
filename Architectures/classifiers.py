@@ -1,4 +1,4 @@
-from typing import OrderedDict
+import itertools
 
 import pytorch_lightning as L
 import torch
@@ -464,18 +464,28 @@ class ResNet101(Classifier):
 
 class HeadMLP(nn.Module):
     def __init__(
-        self, backbone: torch.Module, 
-        patches_per_img: int = 961,
+        self,
+        backbone: torch.Module
+        | torchvision.models.SwinTransformer
+        | torchvision.models.VisionTransformer
+        | torchvision.models.ResNet
+        | torchvision.models.MaxVit,
+        patches_per_img: int = 81,
+        num_classes: int = 4,
     ):
         super().__init__()
+        # Getting pre-trained model backbone
         self.backbone = backbone
         self.patches_per_img = patches_per_img
+        self.num_classes = num_classes
         last_layer = list(backbone.named_modules())[-1]
         self.out_features = last_layer[1].in_features
         self.backbone.set_submodule(last_layer[0], nn.Identity())
+
         # Freezing backbone
         for param in self.backbone.parameters():
             param.requires_grad = False
+
         # Adding classification MLP and Head
         self.mlp = torchvision.ops.MLP(
             self.out_features * self.patches_per_img,
@@ -484,7 +494,7 @@ class HeadMLP(nn.Module):
             activation_layer=nn.GELU,
             dropout=0.1,
         )
-        self.head = nn.Linear(512, 4)
+        self.head = nn.Linear(512, self.num_classes)
 
     def forward(self, x: torch.Tensor):
         batch_size, _, c, w, h = x.size()
@@ -494,11 +504,156 @@ class HeadMLP(nn.Module):
         reshaped_features = features.view(batch_size, -1)
         y = self.mlp(reshaped_features)
         return self.head(y)
-
-if __name__ == '__main__':
-    models = [Swin(), ResNet101()]#, ViT(), MaxViT()]
-    for m in models:
-        print(m.model)
-        model2 = HeadMLP(m.model)
-
     
+class FullSizeClassifier(Classifier):
+    def __init__(self,
+                 patch_trained_model: str,
+                 patch_trained_name: str = 'Swin',
+                 patches_per_image: int = 81,
+                 num_classes: int = 4,
+                 lr: float = 1e-3,
+                 weight_decay: float = 0.01,
+                 lr_patience: int = 4,
+                 sched_milestone: int = 20):
+        """Full size classifier class.
+    
+        Args:
+            patch_trained_model (str): Path to pretrained patch model.
+            patch_trained_name (str): Name of pretrained model. Defaults to \
+            'Swin'.
+            patches_per_image (int, optional): Expected amount of patches per \
+            image. Defaults to 9 x 9 = 81.
+            num_classes (int, optional): Classes amount. Defaults to 4.
+            lr (float, optional): Learning rate. Defaults to 1e-3.
+            weight_decay (float, optional): Weight decay. Defaults to 0.01.
+            lr_patience (int, optional): Patience for learning rate scheduler. \
+                Defaults to 4.
+            sched_milestone (int, optional): Milestone for scheduler. \
+                Defaults to 20.
+        """
+        super().__init__(num_classes, lr,weight_decay, lr_patience, sched_milestone)
+        self.save_hyperparameters()
+    
+    def set_model(self) -> nn.Module:
+        """Model setter.
+    
+        Returns:
+            nn.Module: The initialized model.
+        """
+        # Loading pre-trained patches model
+        match self.hparams.patch_trained_name:
+            case 'Swin': backbone = swin_b(num_classes = 5)
+            case 'ViT': backbone = vit_b_16(num_classes = 5)
+            case 'ResNet101': backbone = resnet101(num_classes = 5)
+            case 'MaxViT': backbone = maxvit_t(num_classes = 5)
+            case _: raise NameError('Not recognized model name.')
+        pretrained_m = torch.load(self.hparams.patch_trained_model, torch.device(self.device), weights_only=False)
+        cleaned_dict = {k.removeprefix('model.'): v for k,v in pretrained_m['state_dict'].items()}
+        backbone.load_state_dict(cleaned_dict, strict=True)
+
+        return HeadMLP(
+            backbone,
+            self.hparams.patches_per_image,
+            num_classes=self.hparams.num_classes,
+        )
+ 
+    def configure_optimizers(self):
+        parameters = itertools.chain(self.model.mlp.parameters(), 
+                                     self.model.head.parameters())
+        optimizer = torch.optim.AdamW(params=parameters,
+                                      lr=self.hparams.lr,
+                                      weight_decay=self.hparams.weight_decay)
+        self.scheduler_warmup = torch.optim.lr_scheduler.LinearLR(optimizer,
+            start_factor=0.01,
+            total_iters=10)
+        self.scheduler_cos = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer,
+            T_max=self.hparams.sched_milestone,
+            eta_min=self.hparams.lr*0.1)
+        self.scheduler_plat = torch.optim.lr_scheduler.ReduceLROnPlateau(
+            optimizer, mode="max", factor=0.2, 
+            patience=self.hparams.lr_patience
+        )
+        self.seq = ConsecutiveScheduler(
+            optimizer,
+            schedulers=[self.scheduler_warmup, self.scheduler_cos, self.scheduler_plat],
+            milestones=[10, 10 + self.hparams.sched_milestone]
+        )
+        print("Optimizer was set.")
+        return {
+        "optimizer": optimizer,
+        "lr_scheduler": {"scheduler": self.seq, "interval": "epoch",
+                         "monitor": "val_f1"}
+        }
+    
+    def on_train_start(self) -> None:
+        self.model.backbone.eval()
+
+    def on_validation_start(self) -> None:
+        self.model.backbone.eval()
+
+    def on_test_start(self) -> None:
+        self.model.backbone.eval()
+    
+    def on_fit_end(self):
+        _fig, _ax = self.confusion_matrix_validation.plot(
+            labels=[
+                "BIRADS 1",
+                "BIRADS 3",
+                "BIRADS 4",
+                "BIRADS 5",
+            ]
+        )
+        plt.title('Validation confusion matrix')
+        plt.show()
+    
+    def on_test_end(self):
+        if len(self.test_output) > 1:
+            preds, y = zip(*self.test_output)
+            preds, y = torch.hstack(preds), torch.hstack(y)
+        else:
+            preds, y = self.test_output[0]
+        labels_names = [
+            "BIRADS 1",
+            "BIRADS 3",
+            "BIRADS 4",
+            "BIRADS 5",
+        ]
+        print(
+            classification_report(
+                y.cpu().numpy(),
+                preds.cpu().numpy(),
+                zero_division=0,
+                target_names=labels_names,
+            )
+        )
+        _fig, _ax = self.confusion_matrix_test.plot(labels=labels_names)
+        plt.title('Test confusion matrix')
+        plt.show()   
+    
+    def on_predict_start(self):
+        self.model.backbone.eval()
+        self.predict_output.clear()
+        self.confusion_matrix_predict.reset()
+    
+    def predict_step(self, batch, batch_idx, dataloader_idx=0):
+        x, y, _padding = batch
+        preds = self(x)
+        self.predict_output.append((preds.argmax(dim = -1).view(-1).item(), y))
+
+    def on_predict_end(self):
+        preds, y = zip(*self.predict_output)
+        labels_names = ['BIRADS 1', 'BIRADS 3', 'BIRADS 4', 'BIRADS 5']
+        print(
+            classification_report(y, preds,
+                                  zero_division=0, target_names=labels_names)
+        )
+        self.confusion_matrix_predict(preds, y)
+        _fig, _ax = self.confusion_matrix_predict.plot(labels=labels_names)
+        plt.title('Predict confusion matrix')
+        plt.show()
+if __name__ == '__main__':
+    model = FullSizeClassifier(
+        r".\model_checkpoints\Swin_1-20261015T181512Z-1-001\Swin_1\epoch=12-val_acc=0.94-val_f1=0.78.ckpt",
+        "Swin",
+    )
+    res = model.configure_optimizers()

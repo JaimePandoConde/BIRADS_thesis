@@ -174,9 +174,9 @@ class VinDrData(L.LightningDataModule):
         predict_csv_path: str,
         full_size_dir: dict,
         predict_dir: dict,
-        batch_size: int = 6,
+        batch_size: int = 10,
         patch_size: int = 448,
-        patch_step: int = 112,
+        patch_step: int = 448,
         label_map: dict | None = None,
         predict_label_map: dict | None = None,
         predict_column_name: str = 'BIRADS'
