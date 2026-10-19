@@ -170,7 +170,6 @@ class VinDrPatchesData(L.LightningDataModule):
 class VinDrData(L.LightningDataModule):                    
     def __init__(
         self,
-        full_size_cvs_path: str,
         predict_csv_path: str,
         full_size_dir: dict,
         predict_dir: dict,
@@ -193,12 +192,34 @@ class VinDrData(L.LightningDataModule):
             }
         if self.hparams.predict_label_map is None:
             self.hparams["label_map"] = {1: 0, 3: 1, 4: 2, 5: 3}
+        # Making sure there isn't any dataleakage
+        self.df_train = pd.read_csv('./Reproducibility/train_full_size.csv', 
+                            low_memory=False)
+        self.df_val = pd.read_csv('./Reproducibility/val_full_size.csv', 
+                            low_memory=False)
+        self.df_test = pd.read_csv('./Reproducibility/test_full_size.csv', 
+                            low_memory=False)
+        self.df_train = self.df_train[
+            ~self.df_train["preprocessed_image_path"].isin(
+                pd.concat(
+                    [
+                        self.df_val["preprocessed_image_path"],
+                        self.df_test["preprocessed_image_path"],
+                    ],
+                    ignore_index=True,
+                )
+            )
+        ]
+        self.df_val = self.df_val[
+            ~self.df_val["preprocessed_image_path"].isin(
+                self.df_test["preprocessed_image_path"]
+            )
+        ]
 
     def setup(self, stage: str) -> None:
         if stage == 'fit':
             # Getting class weights
-            df = pd.read_csv('./Reproducibility/train_full_size.csv', 
-                             low_memory=False)
+            df = self.df_train
             self.hparams["class_weights"] = get_class_weights(
                 df,
                 "breast_birads",
@@ -228,8 +249,7 @@ class VinDrData(L.LightningDataModule):
             )
     
             # Setting validation dataset
-            df_val = pd.read_csv('./Reproducibility/val_full_size.csv', 
-                                low_memory=False)
+            df_val = self.df_val
             self.val_ds = PatchesData(
                 df_val,
                 self.hparams.full_size_dir,
@@ -243,8 +263,7 @@ class VinDrData(L.LightningDataModule):
             )
     
         if stage == 'test':
-            df = pd.read_csv('./Reproducibility/test_full_size.csv', 
-                             low_memory=False)
+            df = self.df_test
             self.test_ds = PatchesData(
                 df,
                 self.hparams.full_size_dir,

@@ -511,9 +511,9 @@ class FullSizeClassifier(Classifier):
                  patch_trained_name: str = 'Swin',
                  patches_per_image: int = 81,
                  num_classes: int = 4,
-                 lr: float = 1e-3,
+                 lr: float = 0.0001,
                  weight_decay: float = 0.01,
-                 lr_patience: int = 4,
+                 lr_patience: int = 5,
                  sched_milestone: int = 20):
         """Full size classifier class.
     
@@ -533,7 +533,8 @@ class FullSizeClassifier(Classifier):
         """
         super().__init__(num_classes, lr,weight_decay, lr_patience, sched_milestone)
         self.save_hyperparameters()
-    
+        self.name = 'HeadMLP_' + patch_trained_name
+
     def set_model(self) -> nn.Module:
         """Model setter.
     
