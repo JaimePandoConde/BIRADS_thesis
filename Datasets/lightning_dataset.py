@@ -191,7 +191,7 @@ class VinDrData(L.LightningDataModule):
                 "BI-RADS 5": 3,
             }
         if self.hparams.predict_label_map is None:
-            self.hparams["label_map"] = {1: 0, 3: 1, 4: 2, 5: 3}
+            self.hparams["predict_label_map"] = {1: 0, 3: 1, 4: 2, 5: 3}
         # Making sure there isn't any dataleakage
         self.df_train = pd.read_csv('./Reproducibility/train_full_size.csv', 
                             low_memory=False)
