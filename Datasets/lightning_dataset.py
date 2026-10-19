@@ -185,10 +185,10 @@ class VinDrData(L.LightningDataModule):
     def prepare_data(self) -> None:
         if self.hparams.label_map is None:
             self.hparams["label_map"] = {
-                "BIRADS 1": 0,
-                "BIRADS 3": 1,
-                "BIRADS 4": 2,
-                "BIRADS 5": 3,
+                "BI-RADS 1": 0,
+                "BI-RADS 3": 1,
+                "BI-RADS 4": 2,
+                "BI-RADS 5": 3,
             }
         if self.hparams.predict_label_map is None:
             self.hparams["label_map"] = {1: 0, 3: 1, 4: 2, 5: 3}
