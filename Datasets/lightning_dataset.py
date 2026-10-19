@@ -280,7 +280,7 @@ class VinDrData(L.LightningDataModule):
             df = df[df[self.hparams.predict_column_name] != 0].reset_index(drop=True)
             self.predict_ds = PatchesData(
                 df,
-                self.hparams.full_size_dir,
+                self.hparams.predict_dir,
                 moments=self.hparams.moments,
                 transforms=False,
                 label_map=self.hparams.predict_label_map,
