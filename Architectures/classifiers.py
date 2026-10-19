@@ -496,6 +496,11 @@ class HeadMLP(nn.Module):
         )
         self.head = nn.Linear(512, self.num_classes)
 
+    def train(self, mode: bool = True):
+        super().train(mode)
+        self.backbone.eval()
+        return self
+
     def forward(self, x: torch.Tensor):
         batch_size, _, c, w, h = x.size()
         reshaped_x = x.view(-1, c, w, h)
