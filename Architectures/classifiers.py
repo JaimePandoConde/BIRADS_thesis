@@ -465,7 +465,7 @@ class ResNet101(Classifier):
 class HeadMLP(nn.Module):
     def __init__(
         self,
-        backbone: torch.Module
+        backbone: torch.nn.Module
         | torchvision.models.SwinTransformer
         | torchvision.models.VisionTransformer
         | torchvision.models.ResNet
