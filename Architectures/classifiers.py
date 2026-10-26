@@ -647,7 +647,7 @@ class FullSizeClassifier(Classifier):
     def predict_step(self, batch, batch_idx, dataloader_idx=0):
         x, y, _padding = batch
         preds = self(x)
-        self.predict_output.append((preds.argmax(dim = -1).view(-1).item(), y))
+        self.predict_output.append((preds.argmax(dim = -1).view(-1).tolist(), y))
 
     def on_predict_end(self):
         preds, y = zip(*self.predict_output)
