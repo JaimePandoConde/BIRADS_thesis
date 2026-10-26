@@ -652,6 +652,7 @@ class FullSizeClassifier(Classifier):
 
     def on_predict_end(self):
         preds, y = zip(*self.predict_output)
+        print(preds, y)
         labels_names = ['BIRADS 1', 'BIRADS 3', 'BIRADS 4', 'BIRADS 5']
         print(
             classification_report(y, preds,
