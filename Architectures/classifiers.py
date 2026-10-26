@@ -647,15 +647,15 @@ class FullSizeClassifier(Classifier):
     def predict_step(self, batch, batch_idx, dataloader_idx=0):
         x, y, _padding = batch
         preds = self(x)
-        self.predict_output.append((preds.argmax(dim = -1).view(-1).tolist(), 
-                                    y.tolist()))
+        self.predict_output.append((preds.argmax(dim = -1).view(-1), 
+                                    y))
 
     def on_predict_end(self):
         preds, y = zip(*self.predict_output)
-        print(preds, y)
+        preds, y = torch.hstack(preds), torch.hstack(y)
         labels_names = ['BIRADS 1', 'BIRADS 3', 'BIRADS 4', 'BIRADS 5']
         print(
-            classification_report(y, preds,
+            classification_report(y.cpu().numpy(), preds.cpu().numpy(),
                                   zero_division=0, target_names=labels_names)
         )
         self.confusion_matrix_predict(preds, y)
