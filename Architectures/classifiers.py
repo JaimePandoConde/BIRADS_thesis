@@ -518,7 +518,7 @@ class FullSizeClassifier(Classifier):
                  num_classes: int = 4,
                  lr: float = 0.0001,
                  weight_decay: float = 0.01,
-                 lr_patience: int = 5,
+                 lr_patience: int = 4,
                  sched_milestone: int = 20):
         """Full size classifier class.
     
