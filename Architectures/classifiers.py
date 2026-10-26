@@ -512,7 +512,7 @@ class HeadMLP(nn.Module):
     
 class FullSizeClassifier(Classifier):
     def __init__(self,
-                 patch_trained_model: str,
+                 patch_trained_model: str | None,
                  patch_trained_name: str = 'Swin',
                  patches_per_image: int = 81,
                  num_classes: int = 4,
@@ -523,7 +523,9 @@ class FullSizeClassifier(Classifier):
         """Full size classifier class.
     
         Args:
-            patch_trained_model (str): Path to pretrained patch model.
+            patch_trained_model (str or None): Path to pretrained patch model. \
+            If None model is initialized with random backbone weigths, this is \
+            for future correct full model weights loading.
             patch_trained_name (str): Name of pretrained model. Defaults to \
             'Swin'.
             patches_per_image (int, optional): Expected amount of patches per \
@@ -553,9 +555,10 @@ class FullSizeClassifier(Classifier):
             case 'ResNet101': backbone = resnet101(num_classes = 5)
             case 'MaxViT': backbone = maxvit_t(num_classes = 5)
             case _: raise NameError('Not recognized model name.')
-        pretrained_m = torch.load(self.hparams.patch_trained_model, torch.device(self.device), weights_only=False)
-        cleaned_dict = {k.removeprefix('model.'): v for k,v in pretrained_m['state_dict'].items()}
-        backbone.load_state_dict(cleaned_dict, strict=True)
+        if self.hparams.patch_trained_model is not None:               
+            pretrained_m = torch.load(self.hparams.patch_trained_model, torch.device(self.device), weights_only=False)
+            cleaned_dict = {k.removeprefix('model.'): v for k,v in pretrained_m['state_dict'].items()}
+            backbone.load_state_dict(cleaned_dict, strict=True)
 
         return HeadMLP(
             backbone,
