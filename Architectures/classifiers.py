@@ -541,6 +541,7 @@ class FullSizeClassifier(Classifier):
         super().__init__(num_classes, lr,weight_decay, lr_patience, sched_milestone)
         self.save_hyperparameters()
         self.name = 'HeadMLP_' + patch_trained_name
+        self.confusion_matrix_predict = MulticlassConfusionMatrix(num_classes)
 
     def set_model(self) -> nn.Module:
         """Model setter.
