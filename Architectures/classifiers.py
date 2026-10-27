@@ -639,6 +639,8 @@ class FullSizeClassifier(Classifier):
         _fig, _ax = self.confusion_matrix_test.plot(labels=labels_names)
         plt.title('Test confusion matrix')
         plt.show()   
+        self.test_output.clear()
+        self.confusion_matrix_test.reset()
     
     def on_predict_start(self):
         self.model.backbone.eval()
