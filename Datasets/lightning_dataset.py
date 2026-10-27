@@ -3,6 +3,7 @@ from typing import Any
 
 import pandas as pd
 import pytorch_lightning as L
+from sklearn.model_selection import train_test_split
 import torch
 from torch.utils.data import DataLoader, WeightedRandomSampler
 from tqdm import tqdm
@@ -342,6 +343,132 @@ class VinDrData(L.LightningDataModule):
             num_workers=4,
             prefetch_factor=2
         )
+class CustomData(VinDrData):
+    def __init__(
+        self,
+        full_size_cvs_path: str,
+        predict_csv_path: str,
+        full_size_dir: dict,
+        predict_dir: dict,
+        seed: int = 42,
+        batch_size: int = 10,
+        patch_size: int = 448,
+        patch_step: int = 448,
+        label_map: dict | None = None,
+        predict_label_map: dict | None = None,
+        predict_column_name: str = 'BIRADS',
+        full_size_column_name: str = 'BIRADS',
+        val_test_percents: tuple[float, float] = (0.04, 0.02),
+    ):
+        super().__init__(
+            predict_csv_path,
+            full_size_dir,
+            predict_dir,
+            batch_size,
+            patch_size,
+            patch_step,
+            label_map,
+            predict_label_map,
+            predict_column_name
+        )
+        self.save_hyperparameters()
+    def prepare_data(self) -> None:
+        if self.hparams.label_map is None:
+            self.hparams["label_map"] = {
+                1: 0,
+                3: 1,
+                4: 2,
+                5: 3,
+            }
+        if self.hparams.predict_label_map is None:
+            self.hparams["predict_label_map"] = {1: 0, 3: 1, 4: 2, 5: 3}
+        # Getting full size ds
+        df = pd.read_csv(self.hparams.full_size_cvs_path, 
+                            low_memory=False)
+        df["Mapped_BIRADS"] = df[self.hparams.full_size_column_name].map(
+            self.hparams.label_map
+        )
+        df = df.dropna(subset=['Mapped_BIRADS']).reset_index(drop=True)
+        self.df_train, df_temp = train_test_split(
+            df,
+            test_size=sum(self.hparams.val_test_percents),
+            random_state=self.hparams.seed,
+            stratify=df[self.hparams.full_size_column_name],
+        )
+        self.df_train, df_temp = (
+            self.df_train.reset_index(drop=True),
+            df_temp.reset_index(drop=True),
+        )
+        self.df_val, self.df_test = train_test_split(
+            df_temp,
+            test_size=self.hparams.val_test_percents[1] / sum(self.hparams.val_test_percents),
+            random_state=self.hparams.seed,
+            stratify=df_temp[self.hparams.full_size_column_name],
+        )
+        self.df_val, self.df_test = (
+            self.df_val.reset_index(drop=True),
+            self.df_test.reset_index(drop=True),
+        )
+
+    def setup(self, stage: str) -> None:
+        if stage == 'fit':
+            # Getting class weights
+            df = self.df_train
+            self.hparams["class_weights"] = get_class_weights(
+                df,
+                self.hparams.full_size_column_name,
+                mapping=self.hparams.label_map,
+            )
+    
+            # Getting moments (mean, std)
+            m_path = Path('./Reproducibility/moments.pt')
+            if m_path.exists():
+                self.hparams["moments"] = torch.load(m_path)
+                print("Mean and std of dataset imported as:", 
+                      self.hparams["moments"])
+            else:
+                raise FileNotFoundError(f'Moments file not found at: {m_path}')
+    
+            # Setting training dataset
+            self.train_ds = PatchesData(
+                df,
+                self.hparams.full_size_dir,
+                moments=self.hparams.moments,
+                transforms=True,
+                label_map=self.hparams.label_map,
+                patch_size = self.hparams.patch_size,
+                patch_step = self.hparams.patch_step,
+                column_name = self.hparams.full_size_column_name,
+                fix_size=True
+            )
+    
+            # Setting validation dataset
+            df_val = self.df_val
+            self.val_ds = PatchesData(
+                df_val,
+                self.hparams.full_size_dir,
+                moments=self.hparams.moments,
+                transforms=False,
+                label_map=self.hparams.label_map,
+                patch_size = self.hparams.patch_size,
+                patch_step = self.hparams.patch_step,
+                column_name = self.hparams.full_size_column_name,
+                fix_size=True
+            )
+    
+        if stage == 'test':
+            df = self.df_test
+            self.test_ds = PatchesData(
+                df,
+                self.hparams.full_size_dir,
+                moments=self.hparams.moments,
+                transforms=False,
+                label_map=self.hparams.label_map,
+                patch_size = self.hparams.patch_size,
+                patch_step = self.hparams.patch_step,
+                column_name = self.hparams.full_size_column_name,
+                fix_size=True
+            )
 if __name__ == '__main__':
     data = VinDrPatchesData('../Dataset/CSV_Files/VinDr_mammo_new_patches.csv',
                             '../Dataset/CSV_Files/VinDr-Mammo_new.csv',
