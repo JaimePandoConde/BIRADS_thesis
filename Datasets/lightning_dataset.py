@@ -351,7 +351,7 @@ class CustomData(VinDrData):
         full_size_dir: dict,
         predict_dir: dict,
         seed: int = 42,
-        batch_size: int = 10,
+        batch_size: int = 14,
         patch_size: int = 448,
         patch_step: int = 448,
         label_map: dict | None = None,
@@ -468,6 +468,23 @@ class CustomData(VinDrData):
                 patch_step = self.hparams.patch_step,
                 column_name = self.hparams.full_size_column_name,
                 fix_size=True
+            )
+        if stage == 'predict':
+            df = pd.read_csv(self.hparams.predict_csv_path, low_memory=False)
+            df = df[~df[self.hparams.predict_column_name].isin([0, 2])].reset_index(
+                drop=True
+            )
+            self.predict_ds = PatchesData(
+                df,
+                self.hparams.predict_dir,
+                moments=self.hparams.moments,
+                transforms=False,
+                label_map=self.hparams.predict_label_map,
+                patch_size = self.hparams.patch_size,
+                patch_step = self.hparams.patch_step,
+                column_name = self.hparams.predict_column_name,
+                fix_size=True,
+                viewing=True
             )
 if __name__ == '__main__':
     data = VinDrPatchesData('../Dataset/CSV_Files/VinDr_mammo_new_patches.csv',
