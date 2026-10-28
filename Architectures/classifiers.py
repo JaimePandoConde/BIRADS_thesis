@@ -503,10 +503,10 @@ class HeadMLP(nn.Module):
 
     def forward(self, x: torch.Tensor):
         batch_size, _, c, w, h = x.size()
-        reshaped_x = x.view(-1, c, w, h)
+        reshaped_x = x.reshape(-1, c, w, h)
         with torch.no_grad():
             features = self.backbone(reshaped_x)
-        reshaped_features = features.view(batch_size, -1)
+        reshaped_features = features.reshape(batch_size, -1)
         y = self.mlp(reshaped_features)
         return self.head(y)
     
