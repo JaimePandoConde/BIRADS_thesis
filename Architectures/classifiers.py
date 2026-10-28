@@ -552,9 +552,11 @@ class FullSizeClassifier(Classifier):
         # Loading pre-trained patches model
         match self.hparams.patch_trained_name:
             case 'Swin': backbone = swin_b(num_classes = 5)
-            case 'ViT': backbone = vit_b_16(num_classes = 5)
+            case 'ViT': backbone = vit_b_16(image_size = 448,
+                                            num_classes = 5)
             case 'ResNet101': backbone = resnet101(num_classes = 5)
-            case 'MaxViT': backbone = maxvit_t(num_classes = 5)
+            case 'MaxViT': backbone = maxvit_t(input_size = (448,448),
+                                               num_classes = 5)
             case _: raise NameError('Not recognized model name.')
         if self.hparams.patch_trained_model is not None:               
             pretrained_m = torch.load(self.hparams.patch_trained_model, torch.device(self.device), weights_only=False)
