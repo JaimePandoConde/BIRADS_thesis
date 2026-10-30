@@ -18,7 +18,6 @@ from Utils.data_functions import (
     patches_df_to_full_size_df,
 )
 
-
 class VinDrPatchesData(L.LightningDataModule):
     def __init__(
         self,
@@ -33,6 +32,7 @@ class VinDrPatchesData(L.LightningDataModule):
         premade_splits: bool = False,
         val_test_percents: tuple[float, float] = (0.04, 0.02),
         split_seed: int = 42,
+        filter_train_asym: bool = False,
     ):
         super().__init__()
         self.save_hyperparameters()
@@ -47,9 +47,8 @@ class VinDrPatchesData(L.LightningDataModule):
         names = ('train', 'val', 'test')
         Path('./Reproducibility').mkdir(exist_ok=True)
         for i, split in enumerate(splits):
-            # Removing BIRADS == 2 and Asymetries findings
+            # Removing BIRADS == 2
             split = filter_by_BIRADS(split, 2)
-            split = filter_asymetries(split)
             # Saving
             split.to_csv(f'./Reproducibility/{names[i]}_patches.csv', 
                          index=False)
@@ -66,6 +65,8 @@ class VinDrPatchesData(L.LightningDataModule):
             # Getting class weights
             df = pd.read_csv('./Reproducibility/train_patches.csv', 
                              low_memory=False)
+            if self.hparams.filter_train_asym:
+                df = filter_asymetries(df)
 
             self.hparams['class_weights'] = get_class_weights(df)
 
@@ -179,46 +180,50 @@ class VinDrData(L.LightningDataModule):
         patch_step: int = 448,
         label_map: dict | None = None,
         predict_label_map: dict | None = None,
-        predict_column_name: str = 'BIRADS'
+        predict_column_name: str = 'BIRADS',
+        filter_asym: bool = False,
     ):
         super().__init__()
         self.save_hyperparameters()
-    def prepare_data(self) -> None:
-        if self.hparams.label_map is None:
-            self.hparams["label_map"] = {
-                "BI-RADS 1": 0,
-                "BI-RADS 3": 1,
-                "BI-RADS 4": 2,
-                "BI-RADS 5": 3,
-            }
-        if self.hparams.predict_label_map is None:
-            self.hparams["predict_label_map"] = {1: 0, 3: 1, 4: 2, 5: 3}
-        # Making sure there isn't any dataleakage
-        self.df_train = pd.read_csv('./Reproducibility/train_full_size.csv', 
-                            low_memory=False)
-        self.df_val = pd.read_csv('./Reproducibility/val_full_size.csv', 
-                            low_memory=False)
-        self.df_test = pd.read_csv('./Reproducibility/test_full_size.csv', 
-                            low_memory=False)
-        self.df_train = self.df_train[
-            ~self.df_train["preprocessed_image_path"].isin(
-                pd.concat(
-                    [
-                        self.df_val["preprocessed_image_path"],
-                        self.df_test["preprocessed_image_path"],
-                    ],
-                    ignore_index=True,
-                )
-            )
-        ].reset_index(drop = True)
-        self.df_val = self.df_val[
-            ~self.df_val["preprocessed_image_path"].isin(
-                self.df_test["preprocessed_image_path"]
-            )
-        ].reset_index(drop = True)
 
     def setup(self, stage: str) -> None:
         if stage == 'fit':
+            if self.hparams.label_map is None:
+                self.hparams["label_map"] = {
+                    "BI-RADS 1": 0,
+                    "BI-RADS 3": 1,
+                    "BI-RADS 4": 2,
+                    "BI-RADS 5": 3,
+                }
+            if self.hparams.predict_label_map is None:
+                self.hparams["predict_label_map"] = {1: 0, 3: 1, 4: 2, 5: 3}
+            # Making sure there isn't any dataleakage
+            self.df_train = pd.read_csv('./Reproducibility/train_full_size.csv', 
+                                low_memory=False)
+            if self.hparams.filter_asym:
+                self.df_train = self.df_train[
+                    ~self.df_train["finding_categories"].str.contains("Asymmetry")
+                ].reset_index(drop = True)
+            self.df_val = pd.read_csv('./Reproducibility/val_full_size.csv', 
+                                low_memory=False)
+            self.df_test = pd.read_csv('./Reproducibility/test_full_size.csv', 
+                                low_memory=False)
+            self.df_train = self.df_train[
+                ~self.df_train["preprocessed_image_path"].isin(
+                    pd.concat(
+                        [
+                            self.df_val["preprocessed_image_path"],
+                            self.df_test["preprocessed_image_path"],
+                        ],
+                        ignore_index=True,
+                    )
+                )
+            ].reset_index(drop = True)
+            self.df_val = self.df_val[
+                ~self.df_val["preprocessed_image_path"].isin(
+                    self.df_test["preprocessed_image_path"]
+                )
+            ].reset_index(drop = True)
             # Getting class weights
             df = self.df_train
             self.hparams["class_weights"] = get_class_weights(
@@ -359,6 +364,7 @@ class CustomData(VinDrData):
         predict_column_name: str = 'BIRADS',
         full_size_column_name: str = 'BIRADS',
         val_test_percents: tuple[float, float] = (0.04, 0.02),
+        filter_asym: bool = False,
     ):
         super().__init__(
             predict_csv_path,
@@ -369,49 +375,53 @@ class CustomData(VinDrData):
             patch_step,
             label_map,
             predict_label_map,
-            predict_column_name
+            predict_column_name,
+            filter_asym
         )
         self.save_hyperparameters()
-    def prepare_data(self) -> None:
-        if self.hparams.label_map is None:
-            self.hparams["label_map"] = {
-                1: 0,
-                3: 1,
-                4: 2,
-                5: 3,
-            }
-        if self.hparams.predict_label_map is None:
-            self.hparams["predict_label_map"] = {1: 0, 3: 1, 4: 2, 5: 3}
-        # Getting full size ds
-        df = pd.read_csv(self.hparams.full_size_cvs_path, 
-                            low_memory=False)
-        df["Mapped_BIRADS"] = df[self.hparams.full_size_column_name].map(
-            self.hparams.label_map
-        )
-        df = df.dropna(subset=['Mapped_BIRADS']).reset_index(drop=True)
-        self.df_train, df_temp = train_test_split(
-            df,
-            test_size=sum(self.hparams.val_test_percents),
-            random_state=self.hparams.seed,
-            stratify=df[self.hparams.full_size_column_name],
-        )
-        self.df_train, df_temp = (
-            self.df_train.reset_index(drop=True),
-            df_temp.reset_index(drop=True),
-        )
-        self.df_val, self.df_test = train_test_split(
-            df_temp,
-            test_size=self.hparams.val_test_percents[1] / sum(self.hparams.val_test_percents),
-            random_state=self.hparams.seed,
-            stratify=df_temp[self.hparams.full_size_column_name],
-        )
-        self.df_val, self.df_test = (
-            self.df_val.reset_index(drop=True),
-            self.df_test.reset_index(drop=True),
-        )
 
     def setup(self, stage: str) -> None:
         if stage == 'fit':
+            if self.hparams.label_map is None:
+                self.hparams["label_map"] = {
+                    1: 0,
+                    3: 1,
+                    4: 2,
+                    5: 3,
+                }
+            if self.hparams.predict_label_map is None:
+                self.hparams["predict_label_map"] = {1: 0, 3: 1, 4: 2, 5: 3}
+            # Getting full size ds
+            df = pd.read_csv(self.hparams.full_size_cvs_path, 
+                                low_memory=False)
+            df["Mapped_BIRADS"] = df[self.hparams.full_size_column_name].map(
+                self.hparams.label_map
+            )
+            df = df.dropna(subset=['Mapped_BIRADS']).reset_index(drop=True)
+            self.df_train, df_temp = train_test_split(
+                df,
+                test_size=sum(self.hparams.val_test_percents),
+                random_state=self.hparams.seed,
+                stratify=df[self.hparams.full_size_column_name],
+            )
+            self.df_train, df_temp = (
+                self.df_train.reset_index(drop=True),
+                df_temp.reset_index(drop=True),
+            )
+            if self.hparams.filter_asym:
+                self.df_train = self.df_train[
+                    ~self.df_train["finding_categories"].str.contains("Asymmetry")
+                ].reset_index(drop = True)
+            self.df_val, self.df_test = train_test_split(
+                df_temp,
+                test_size=self.hparams.val_test_percents[1] / sum(self.hparams.val_test_percents),
+                random_state=self.hparams.seed,
+                stratify=df_temp[self.hparams.full_size_column_name],
+            )
+            self.df_val, self.df_test = (
+                self.df_val.reset_index(drop=True),
+                self.df_test.reset_index(drop=True),
+            )
             # Getting class weights
             df = self.df_train
             self.hparams["class_weights"] = get_class_weights(
@@ -494,15 +504,15 @@ if __name__ == '__main__':
                             {'grp': '../Dataset/imagenes_medicas_grp/'})
     data.prepare_data()
     data.setup('fit')
-    data.setup('test')
-    data.setup('predict')
-    print(data.hparams)
-    print(getattr(data, 'predict_ds', "Doesn't exist."))
-    print(data.predict_dataloader())
+    # data.setup('test')
+    # data.setup('predict')
+    # print(data.hparams)
+    # print(getattr(data, 'predict_ds', "Doesn't exist."))
+    # print(data.predict_dataloader())
 
-    data.hparams['predict_csv_path'] = '../Dataset/CSV_Files/grp_v2.csv'
-    data.hparams['predict_dir'] = {'grp_v2': '../Dataset/grp_v2/'}
-    data.setup('predict')
-    print(data.hparams)
-    print(getattr(data, 'predict_ds', "Doesn't exist."))
-    print(data.predict_dataloader())
+    # data.hparams['predict_csv_path'] = '../Dataset/CSV_Files/grp_v2.csv'
+    # data.hparams['predict_dir'] = {'grp_v2': '../Dataset/grp_v2/'}
+    # data.setup('predict')
+    # print(data.hparams)
+    # print(getattr(data, 'predict_ds', "Doesn't exist."))
+    # print(data.predict_dataloader())
