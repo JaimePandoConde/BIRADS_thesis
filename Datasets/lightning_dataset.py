@@ -3,8 +3,8 @@ from typing import Any
 
 import pandas as pd
 import pytorch_lightning as L
-from sklearn.model_selection import train_test_split
 import torch
+from sklearn.model_selection import train_test_split
 from torch.utils.data import DataLoader, WeightedRandomSampler
 from tqdm import tqdm
 
@@ -17,6 +17,7 @@ from Utils.data_functions import (
     patches_df_split,
     patches_df_to_full_size_df,
 )
+
 
 class VinDrPatchesData(L.LightningDataModule):
     def __init__(
@@ -181,7 +182,7 @@ class VinDrData(L.LightningDataModule):
         label_map: dict | None = None,
         predict_label_map: dict | None = None,
         predict_column_name: str = 'BIRADS',
-        filter_asym: bool = False,
+        filter_train_asym: bool = False,
     ):
         super().__init__()
         self.save_hyperparameters()
@@ -200,7 +201,7 @@ class VinDrData(L.LightningDataModule):
             # Making sure there isn't any dataleakage
             self.df_train = pd.read_csv('./Reproducibility/train_full_size.csv', 
                                 low_memory=False)
-            if self.hparams.filter_asym:
+            if self.hparams.filter_train_asym:
                 self.df_train = self.df_train[
                     ~self.df_train["finding_categories"].str.contains("Asymmetry")
                 ].reset_index(drop = True)
@@ -364,7 +365,7 @@ class CustomData(VinDrData):
         predict_column_name: str = 'BIRADS',
         full_size_column_name: str = 'BIRADS',
         val_test_percents: tuple[float, float] = (0.04, 0.02),
-        filter_asym: bool = False,
+        filter_train_asym: bool = False,
     ):
         super().__init__(
             predict_csv_path,
@@ -376,7 +377,7 @@ class CustomData(VinDrData):
             label_map,
             predict_label_map,
             predict_column_name,
-            filter_asym
+            filter_train_asym
         )
         self.save_hyperparameters()
 
@@ -408,7 +409,7 @@ class CustomData(VinDrData):
                 self.df_train.reset_index(drop=True),
                 df_temp.reset_index(drop=True),
             )
-            if self.hparams.filter_asym:
+            if self.hparams.filter_train_asym:
                 self.df_train = self.df_train[
                     ~self.df_train["finding_categories"].str.contains("Asymmetry")
                 ].reset_index(drop = True)
