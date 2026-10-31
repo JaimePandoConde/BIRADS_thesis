@@ -204,6 +204,8 @@ class Classifier(L.LightningModule):
         _fig, _ax = self.confusion_matrix_test.plot(labels=labels_names)
         plt.title('Test confusion matrix')
         plt.show()
+        self.test_output.clear()
+        self.confusion_matrix_test.reset()
 
     def full_size_predict(self):
         full_size_preds = torch.zeros(
