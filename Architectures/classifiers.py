@@ -913,7 +913,7 @@ class DualFullSizeClassifier(Classifier):
         super().__init__(num_classes, lr, weight_decay, lr_patience, sched_milestone)
         self.save_hyperparameters()
         self.confusion_matrix_predict = MulticlassConfusionMatrix(num_classes)
-        self.name = "HeadMLP_" + patch_trained_names[0] + "+" + patch_trained_names[1]
+        self.name = "HeadMLP_Dual_" + patch_trained_names[0] + "+" + patch_trained_names[1]
     def set_model(self) -> nn.Module:
         """Model setter.
     
