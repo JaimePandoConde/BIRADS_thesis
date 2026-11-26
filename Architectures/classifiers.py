@@ -566,6 +566,7 @@ class DoubleModelMLP(nn.Module):
         | torchvision.models.MaxVit,
         patches_per_img: int = 81,
         num_classes: int = 4,
+        freeze_backbones: bool = True
     ):
         super().__init__()
         # Getting pre-trained model backbones
@@ -579,11 +580,12 @@ class DoubleModelMLP(nn.Module):
         last_layer_2 = list(backbone_2.named_modules())[-1]
         self.out_features_2 = last_layer_2[1].in_features
         self.backbone_2.set_submodule(last_layer_2[0], nn.Identity())
-
+        self.freeze_backbones = freeze_backbones
         # Freezing backbones
-        for backbone in [self.backbone_1, self.backbone_2]:
-            for param in backbone.parameters():
-                param.requires_grad = False
+        if freeze_backbones:
+            for backbone in [self.backbone_1, self.backbone_2]:
+                for param in backbone.parameters():
+                    param.requires_grad = False
 
         # Linear layers for further features concatenation
         self.linear_1 = nn.Sequential(
@@ -611,14 +613,19 @@ class DoubleModelMLP(nn.Module):
 
     def train(self, mode: bool = True):
         super().train(mode)
-        for backbone in [self.backbone_1, self.backbone_2]:
-            backbone.eval()
+        if self.freeze_backbones:
+            for backbone in [self.backbone_1, self.backbone_2]:
+                backbone.eval()
         return self
 
     def forward(self, x: torch.Tensor):
         batch_size, _, c, w, h = x.size()
         reshaped_x = x.reshape(-1, c, w, h)
-        with torch.no_grad():
+        if self.freeze_backbones:
+            with torch.no_grad():
+                features_1 = self.backbone_1(reshaped_x)
+                features_2 = self.backbone_2(reshaped_x)
+        else:
             features_1 = self.backbone_1(reshaped_x)
             features_2 = self.backbone_2(reshaped_x)
         reshaped_features_1 = features_1.reshape(batch_size, -1)
@@ -902,7 +909,8 @@ class DualFullSizeClassifier(Classifier):
                 lr: float = 0.0001,
                 weight_decay: float = 0.01,
                 lr_patience: int = 4,
-                sched_milestone: int = 20):
+                sched_milestone: int = 20,
+                freeze_backbones: bool = True):
         """Frozen dual backbone full size classifier class.
 
         Args:
@@ -921,11 +929,14 @@ class DualFullSizeClassifier(Classifier):
             Defaults to 4.
             sched_milestone (int, optional): Milestone for scheduler. \
             Defaults to 20.
+            freeze_backbones [bool, optional]: Whether to freeze backbone models.
         """
         super().__init__(num_classes, lr, weight_decay, lr_patience, sched_milestone)
         self.save_hyperparameters()
         self.confusion_matrix_predict = MulticlassConfusionMatrix(num_classes)
         self.name = "HeadMLP_Dual_" + patch_trained_names[0] + "+" + patch_trained_names[1]
+        if not freeze_backbones:
+            self.name = "Unfrozen_" + self.name
     def set_model(self) -> nn.Module:
         """Model setter.
     
@@ -962,13 +973,22 @@ class DualFullSizeClassifier(Classifier):
             backbones[1],
             self.hparams.patches_per_image,
             num_classes=self.hparams.num_classes,
+            freeze_backbones=self.hparams.freeze_backbones
         )
  
     def configure_optimizers(self):
-        parameters = itertools.chain(self.model.linear_1.parameters(),
-                                     self.model.linear_2.parameters(),
-                                     self.model.mlp.parameters(),
-                                     self.model.head.parameters())
+        if not self.hparams.freeze_backbones:
+            parameters = itertools.chain(self.model.backbone_1.parameters(),
+                                         self.model.backbone_2.parameters(),
+                                         self.model.linear_1.parameters(),
+                                         self.model.linear_2.parameters(),
+                                         self.model.mlp.parameters(),
+                                         self.model.head.parameters())
+        else:    
+            parameters = itertools.chain(self.model.linear_1.parameters(),
+                                        self.model.linear_2.parameters(),
+                                        self.model.mlp.parameters(),
+                                        self.model.head.parameters())
         optimizer = torch.optim.AdamW(params=parameters,
                                       lr=self.hparams.lr,
                                       weight_decay=self.hparams.weight_decay)
@@ -995,16 +1015,19 @@ class DualFullSizeClassifier(Classifier):
         }
     
     def on_train_start(self) -> None:
-        self.model.backbone_1.eval()
-        self.model.backbone_2.eval()
+        if self.hparams.freeze_backbones:
+            self.model.backbone_1.eval()
+            self.model.backbone_2.eval()
 
     def on_validation_start(self) -> None:
-        self.model.backbone_1.eval()
-        self.model.backbone_2.eval()
+        if self.hparams.freeze_backbones:
+            self.model.backbone_1.eval()
+            self.model.backbone_2.eval()
 
     def on_test_start(self) -> None:
-        self.model.backbone_1.eval()
-        self.model.backbone_2.eval()
+        if self.hparams.freeze_backbones:
+            self.model.backbone_1.eval()
+            self.model.backbone_2.eval()
     
     def on_fit_end(self):
         _fig, _ax = self.confusion_matrix_validation.plot(
@@ -1045,8 +1068,9 @@ class DualFullSizeClassifier(Classifier):
         self.confusion_matrix_test.reset()
     
     def on_predict_start(self):
-        self.model.backbone_1.eval()
-        self.model.backbone_2.eval()
+        if self.hparams.freeze_backbones:
+            self.model.backbone_1.eval()
+            self.model.backbone_2.eval()
         self.predict_output.clear()
         self.confusion_matrix_predict.reset()
     
