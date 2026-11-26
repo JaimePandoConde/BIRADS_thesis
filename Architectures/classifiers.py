@@ -586,8 +586,18 @@ class DoubleModelMLP(nn.Module):
                 param.requires_grad = False
 
         # Linear layers for further features concatenation
-        self.linear_1 = nn.Linear(self.out_features_1 * self.patches_per_img, 512)
-        self.linear_2 = nn.Linear(self.out_features_2 * self.patches_per_img, 512)
+        self.linear_1 = nn.Sequential(
+            nn.Linear(self.out_features_1 * self.patches_per_img, 512),
+            nn.LayerNorm(512),
+            nn.GELU(),
+            nn.Dropout(0.1),
+        )
+        self.linear_2 = nn.Sequential(
+            nn.Linear(self.out_features_2 * self.patches_per_img, 512),
+            nn.LayerNorm(512),
+            nn.GELU(),
+            nn.Dropout(0.1),
+        )
 
         # Adding classification MLP and Head
         self.mlp = torchvision.ops.MLP(
