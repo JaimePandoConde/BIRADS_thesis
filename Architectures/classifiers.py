@@ -615,7 +615,9 @@ class DoubleModelMLP(nn.Module):
         reshaped_features_2 = features_2.reshape(batch_size, -1)
         reshaped_features_1 = self.linear_1(reshaped_features_1)
         reshaped_features_2 = self.linear_2(reshaped_features_2)
-        reshaped_features = torch.concat([reshaped_features_1, reshaped_features_2])
+        reshaped_features = torch.concat(
+            [reshaped_features_1, reshaped_features_2], dim=1
+        )
         y = self.mlp(reshaped_features)
         return self.head(y)
     
