@@ -704,11 +704,17 @@ class ConvHead(nn.Module):
         reshaped_x = x.reshape(-1, c, w, h)
         features = []
         for backbone in self.backbones:
+            first_param = next(backbone.parameters())
+            backbone_input = reshaped_x.to(dtype=first_param.dtype)
             if self.freeze_backbones:
                 with torch.no_grad():
-                    features.append(backbone(reshaped_x).reshape(batch_size, p, -1))
+                    features.append(
+                        backbone(backbone_input).reshape(batch_size, p, -1)
+                    )
             else:
-                    features.append(backbone(reshaped_x).reshape(batch_size, p, -1))      
+                    features.append(
+                        backbone(backbone_input).reshape(batch_size, p, -1)
+                    )
         # Concatenating along patches dimension                  
         if len(features) > 1:
             features = (torch.concat(
@@ -1178,7 +1184,7 @@ class ConvClassifier(Classifier):
                     patch_trained_models: tuple[str] | tuple[str,str] | None,
                     patch_trained_names:  tuple[str] | tuple[str,str] = ('Swin','ResNet101'),
                     patches_per_image: int = 81,
-                    num_classes: int = 4,
+                    num_classes: int = 5,
                     lr: float = 0.0001,
                     weight_decay: float = 0.01,
                     lr_patience: int = 4,
