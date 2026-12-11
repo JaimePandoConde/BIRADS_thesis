@@ -706,12 +706,14 @@ class ConvHead(nn.Module):
         for backbone in self.backbones:
             first_param = next(backbone.parameters())
             backbone_input = reshaped_x.to(dtype=first_param.dtype)
-            if self.freeze_backbones:
-                with torch.no_grad():
-                    features.append(
-                        backbone(backbone_input).reshape(batch_size, p, -1)
-                    )
-            else:
+            device_type = first_param.device.type
+            with torch.amp.autocast(device_type=device_type, enabled=False):
+                if self.freeze_backbones:
+                    with torch.no_grad():
+                        features.append(
+                            backbone(backbone_input).reshape(batch_size, p, -1)
+                        )
+                else:
                     features.append(
                         backbone(backbone_input).reshape(batch_size, p, -1)
                     )
