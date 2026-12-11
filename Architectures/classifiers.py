@@ -669,10 +669,11 @@ class ConvHead(nn.Module):
         last_layers = []
         self.out_features = []
         for i, backbone in enumerate(self.backbones):
-            last_layers.append(list(backbones[i].named_modules())[-1])
+            self.backbones[i].to(dtype=torch.bfloat16)
+            last_layers.append(list(self.backbones[i].named_modules())[-1])
             self.out_features.append(last_layers[i][1].in_features)
             self.backbones[i].set_submodule(last_layers[i][0], nn.Identity())
-            self.backbones[i] = self.backbones[i].to(dtype=torch.bfloat16)
+            
         self.freeze_backbones = freeze_backbones
         # Freezing backbones
         if freeze_backbones:
