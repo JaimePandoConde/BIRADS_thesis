@@ -704,7 +704,7 @@ class ConvHead(nn.Module):
         reshaped_x = x.reshape(-1, c, w, h)
         features = []
         for backbone in self.backbones:
-            backbone_input = reshaped_x.to(dtype=torch.bfloat16)
+            backbone_input = reshaped_x
             if self.freeze_backbones:
                 with torch.no_grad():
                     features.append(
