@@ -669,7 +669,7 @@ class ConvHead(nn.Module):
         last_layers = []
         self.out_features = []
         for i, backbone in enumerate(self.backbones):
-            self.backbones[i] = self.backbones[i].to(dtype=torch.bfloat16)
+            self.backbones[i] = self.backbones[i].to(device="cuda",dtype=torch.bfloat16)
             last_layers.append(list(self.backbones[i].named_modules())[-1])
             self.out_features.append(last_layers[i][1].in_features)
             self.backbones[i].set_submodule(last_layers[i][0], nn.Identity())
