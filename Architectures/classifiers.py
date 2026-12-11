@@ -663,13 +663,12 @@ class ConvHead(nn.Module):
     ):
         super().__init__()
         # Getting pre-trained model backbones
-        self.backbones = backbones
+        self.backbones = list(backbones)
         self.patches_per_img = patches_per_img
         self.num_classes = num_classes
         last_layers = []
         self.out_features = []
         for i, backbone in enumerate(self.backbones):
-            self.backbones[i].to(dtype=torch.bfloat16)
             last_layers.append(list(self.backbones[i].named_modules())[-1])
             self.out_features.append(last_layers[i][1].in_features)
             self.backbones[i].set_submodule(last_layers[i][0], nn.Identity())
