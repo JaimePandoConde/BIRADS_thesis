@@ -1185,7 +1185,7 @@ class ConvClassifier(Classifier):
                     patch_trained_models: tuple[str] | tuple[str,str] | None,
                     patch_trained_names:  tuple[str] | tuple[str,str] = ('Swin','ResNet101'),
                     patches_per_image: int = 81,
-                    num_classes: int = 5,
+                    num_classes: int = 4,
                     lr: float = 0.0001,
                     weight_decay: float = 0.01,
                     lr_patience: int = 4,
@@ -1252,7 +1252,7 @@ class ConvClassifier(Classifier):
                 backbone.load_state_dict(cleaned_dict, strict=True)
 
         return ConvHead(
-            tuple(backbones),
+            list(backbones),
             self.hparams.patches_per_image,
             num_classes=self.hparams.num_classes,
             freeze_backbones=self.hparams.freeze_backbones
