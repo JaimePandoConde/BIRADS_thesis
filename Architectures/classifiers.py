@@ -1191,7 +1191,7 @@ class ConvClassifier(Classifier):
                     lr_patience: int = 4,
                     sched_milestone: int = 20,
                     freeze_backbones: bool = True):
-            """Frozen dual backbone full size classifier class.
+            """Convolution classifier for full size class.
     
             Args:
                 patch_trained_models (tuple[str] or tuple[str,str] or None): \
